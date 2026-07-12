@@ -49,9 +49,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Location", location)
         self.end_headers()
 
+    # How much of an oversized body we're willing to swallow before giving up
+    # on a graceful rejection and just closing the connection.
+    _MAX_DRAIN_BYTES = 16 * config.MAX_BODY_BYTES
+
     def _read_body(self):
         length = int(self.headers.get("Content-Length", 0) or 0)
         if length > config.MAX_BODY_BYTES:
+            # Drain the request (bounded) before rejecting, so the client
+            # finishes its upload and reads our 413 — closing mid-upload
+            # gives real webhook senders a broken pipe instead of an answer.
+            remaining = min(length, self._MAX_DRAIN_BYTES)
+            while remaining > 0:
+                chunk = self.rfile.read(min(65536, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
             return None
         return self.rfile.read(length) if length else b""
 
