@@ -12,3 +12,13 @@ sift.zip
 __pycache__/
 *.pyc
 .venv/
+build/
+dist/
+*.egg-info/
+
+# local working files (strategy docs, mockup images)
+*.pdf
+ChatGPT Image*.png
+
+# docker volume
+data/
