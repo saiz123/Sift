@@ -367,6 +367,29 @@ Opens a ServiceNow incident for every ESCALATE verdict. Urgency maps from the sc
 
 ---
 
+## Plugins
+
+Extend sift without touching core: drop a `.py` file into `plugins/` and restart. A plugin's `register(sift)` function can add any combination of:
+
+- **Signals** — new scoring checks, same contract as `sift/core/checks.py`
+- **Normalizers** — new ingest sources at `/webhook/<yours>`, same contract as `sift/core/normalize.py`
+- **Actions** — code that runs on every ESCALATE, after the built-in notifications
+
+```python
+def check_watchlist_user(alert, ctx):
+    if alert.get("src_user") in {"badactor"}:
+        return {"label": "Watchlisted user", "points": 40,
+                "detail": f"'{alert['src_user']}' is on the local watchlist"}
+    return None
+
+def register(sift):
+    sift.add_signal(check_watchlist_user)
+```
+
+A broken plugin is skipped with a warning at startup — it never takes sift down. The API and rules are in [`plugins/README.md`](plugins/README.md); three working examples (a signal, a normalizer for a custom alert format, an escalation log-file action) live in [`examples/plugins/`](examples/plugins/). Plugins are arbitrary Python running with sift's privileges: only install code you have read and trust.
+
+---
+
 ## Configuration
 
 Everything tunable is in [`config.py`](config.py). The main dials:
@@ -391,6 +414,8 @@ Everything tunable is in [`config.py`](config.py). The main dials:
 | `THREAT_FEED_REFRESH_HOURS` | 12 | How often to re-fetch feeds |
 | `GENERIC_FIELD_MAP` | *(dict)* | Dotted-path field map for `/webhook/generic` |
 | `SESSION_MAX_HOURS` | 24 | Login session TTL (`SIFT_SESSION_HOURS` env var) |
+| `ENABLE_PLUGINS` | True | Toggle plugin loading |
+| `PLUGINS_DIR` | `plugins` | Where plugins are loaded from (`SIFT_PLUGINS_DIR` env var) |
 | `ENABLE_ATTACK_TAGGING` | True | Toggle MITRE ATT&CK technique tagging |
 | `ATTACK_RULE_MAP` | *(dict)* | Pin rule IDs to technique IDs (`{"100002": ["T1110"]}`) |
 | `ATTACK_EXTRA_KEYWORDS` | *(dict)* | Extra description keywords → technique ID |
@@ -411,6 +436,7 @@ send_sample.py             legacy helper (cli.py send is preferred)
 sift/
   server.py                ThreadingHTTPServer setup, main()
   routes.py                Handler class, do_GET / do_POST routing, auth helpers
+  plugins.py               plugin loader: signals / normalizers / actions from plugins/
   __main__.py              python -m sift entry point
 
   core/
@@ -439,7 +465,10 @@ tests/
   test_db_feedback.py         16 database feedback / audit-log tests
   test_webhook_ingest.py      12 end-to-end HTTP round-trip tests
   test_attack_metrics.py      16 ATT&CK tagging + metrics query tests
+  test_plugins.py             12 plugin loader / isolation tests
 
+plugins/                   drop .py plugin files here (see plugins/README.md)
+examples/plugins/          working example plugins: signal, normalizer, action
 sample_alerts/             one JSON file per source, covers JUNK / REVIEW / ESCALATE
 docs/
   screenshots/             SVG UI mockups (regenerate with python docs/make_screenshots.py)
@@ -455,7 +484,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-123 tests, zero external dependencies, runs in under 3 seconds. The CI matrix covers Python 3.10, 3.11, and 3.12.
+135 tests, zero external dependencies, runs in under 3 seconds. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 
@@ -464,6 +493,10 @@ python docs/make_screenshots.py
 ```
 
 **Add a new source**
+
+The no-code-change way: write a normalizer plugin (see [`examples/plugins/acme_normalizer.py`](examples/plugins/acme_normalizer.py)) and drop it in `plugins/`.
+
+To add one to core:
 
 1. Add a `normalize_<source>(raw)` function to `sift/core/normalize.py` — return `None` to skip, or a flat dict with the standard keys.
 2. Add the normalizer to `WEBHOOK_NORMALIZERS` in `sift/handlers/webhooks.py`.
@@ -496,7 +529,7 @@ Every milestone is held to the same bar: **no AI model, no third-party API requi
 | v1.4 | CrowdStrike + osquery sources, auth + roles, package split, CI, Docker, ServiceNow | ✅ Shipped |
 | v1.5 | Metrics dashboard (alert volume over time, top noisy rules, FP rate trends) | ✅ Shipped |
 | v1.6 | MITRE ATT&CK technique tagging, Sustainable Use License, pip packaging | ✅ Shipped |
-| v1.7 | Plugin architecture: signal / normalizer / outbound-action interfaces for community extensions | Planned |
+| v1.7 | Plugin architecture: signal / normalizer / outbound-action interfaces for community extensions | ✅ Shipped |
 | v1.8 | OCSF (Open Cybersecurity Schema Framework) ingest | Planned |
 | v1.9 | Detection-effectiveness eval harness — published precision/recall on labeled datasets | Planned |
 

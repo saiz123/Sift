@@ -54,6 +54,11 @@ def notify_escalation(alert_id, alert, score, receipt):
         threading.Thread(
             target=_post_servicenow, args=(alert_id, alert, score, receipt), daemon=True
         ).start()
+    try:
+        from sift import plugins
+    except ImportError:
+        return
+    plugins.run_actions(alert_id, alert, score, receipt)
 
 
 def _slack_escape(s):

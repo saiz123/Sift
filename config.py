@@ -240,6 +240,21 @@ GENERIC_FIELD_MAP = {
 }
 
 # ---------------------------------------------------------------------------
+# Plugins.
+#
+# Drop a .py file into PLUGINS_DIR and sift loads it at startup. A plugin
+# registers new scoring signals, ingest normalizers, and outbound actions
+# through a register(sift) function — see plugins/README.md for the API and
+# examples/plugins/ for working examples. A broken plugin is skipped with a
+# warning, never a crash.
+#
+# Plugins are arbitrary Python running with sift's privileges — only install
+# code you have read and trust.
+# ---------------------------------------------------------------------------
+ENABLE_PLUGINS = True
+PLUGINS_DIR = os.environ.get("SIFT_PLUGINS_DIR", "plugins")
+
+# ---------------------------------------------------------------------------
 # Server
 # ---------------------------------------------------------------------------
 HOST = os.environ.get("SIFT_HOST", "127.0.0.1")

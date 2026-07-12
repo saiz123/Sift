@@ -4,6 +4,17 @@ All notable changes to sift are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow
 [semantic versioning](https://semver.org/).
 
+## [1.7.0] — 2026-07-12
+
+### Added
+- **Plugin architecture.** Drop a `.py` file into `plugins/` (or
+  `SIFT_PLUGINS_DIR`) and its `register(sift)` function can add scoring
+  signals, ingest normalizers (new `/webhook/<source>` routes), and outbound
+  actions that run on every ESCALATE — the same three contracts core uses.
+  Broken plugins are skipped with a warning and rolled back, never a crash;
+  built-in routes cannot be shadowed. Developer guide in `plugins/README.md`,
+  three working examples in `examples/plugins/`, 12 loader tests (135 total).
+
 ## [1.6.0] — 2026-07-12
 
 ### Added

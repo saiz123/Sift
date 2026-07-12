@@ -7,8 +7,8 @@ IPs, usernames, file hashes. We take reports about sift itself seriously.
 
 | Version | Supported |
 |---------|-----------|
-| 1.6.x   | ✅ |
-| < 1.6   | ❌ — please upgrade |
+| 1.7.x   | ✅ |
+| < 1.7   | ❌ — please upgrade |
 
 ## Reporting a vulnerability
 
@@ -41,6 +41,9 @@ localhost:
   only.
 - Consider `SIFT_REDACT_RAW=1` and a raw-JSON retention window
   (`SIFT_RAW_RETENTION_DAYS`) if your alerts can contain secrets.
+- **Only install plugins you have read and trust** — a plugin is arbitrary
+  Python running with sift's privileges. Set `ENABLE_PLUGINS = False` in
+  `config.py` if you don't use them.
 
 ## Scope notes
 

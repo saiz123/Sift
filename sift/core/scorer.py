@@ -13,6 +13,7 @@ import re
 import sys
 
 import config
+from .. import plugins
 from ..storage import db
 from . import attack, enrich
 from .checks import ALL_CHECKS
@@ -81,7 +82,7 @@ def _build_enrich_context(alert):
 
 def _run_checks(alert, ctx):
     receipt = []
-    for check in ALL_CHECKS:
+    for check in ALL_CHECKS + plugins.SIGNALS:
         try:
             line = check(alert, ctx)
         except Exception as exc:
