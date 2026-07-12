@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sift-triage"
+version = "1.7.0"
+description = "Transparent, self-hosted alert triage that explains every decision and learns from your analysts."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE.md" }
+authors = [{ name = "sift contributors" }]
+keywords = ["security", "soc", "alert-triage", "siem", "wazuh", "suricata", "incident-response"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Intended Audience :: Information Technology",
+    "License :: Other/Proprietary License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+]
+# Zero runtime dependencies — pure standard library, by design.
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/saiz123/Sift"
+Repository = "https://github.com/saiz123/Sift"
+Changelog = "https://github.com/saiz123/Sift/blob/main/CHANGELOG.md"
+
+[project.scripts]
+sift = "cli:main"
+
+[tool.setuptools]
+packages = ["sift", "sift.core", "sift.storage", "sift.ui", "sift.handlers"]
+py-modules = ["cli", "config", "notify"]

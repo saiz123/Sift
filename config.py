@@ -196,6 +196,26 @@ CASE_WINDOW_HOURS = 4
 CASE_MIN_ALERTS = 2
 
 # ---------------------------------------------------------------------------
+# MITRE ATT&CK technique tagging.
+#
+# Alerts are tagged with ATT&CK technique IDs (T1110, T1003, ...) shown on the
+# receipt and the alert facts. Tags never change the score. IDs come from the
+# source alert itself when it carries them (Wazuh rule.mitre.id, Elastic ECS
+# threat.technique.id, Microsoft Graph mitreTechniques), then from
+# ATTACK_RULE_MAP below, then from a keyword scan of the rule description
+# (see sift/core/attack.py for the built-in keyword table).
+# ---------------------------------------------------------------------------
+ENABLE_ATTACK_TAGGING = True
+
+# Pin your own rules to techniques when their descriptions say nothing useful:
+#     ATTACK_RULE_MAP = {"100002": ["T1110"], "100014": ["T1059.001", "T1105"]}
+ATTACK_RULE_MAP = {}
+
+# Extra description keywords -> technique ID, merged over the built-in table:
+#     ATTACK_EXTRA_KEYWORDS = {"our vpn anomaly": "T1078"}
+ATTACK_EXTRA_KEYWORDS = {}
+
+# ---------------------------------------------------------------------------
 # Generic source (POST /webhook/generic).
 #
 # Map sift's flat alert fields onto dotted paths into *your* tool's JSON, so
@@ -218,6 +238,21 @@ GENERIC_FIELD_MAP = {
     "severity": "alert.severity",
     "severity_max": 10,
 }
+
+# ---------------------------------------------------------------------------
+# Plugins.
+#
+# Drop a .py file into PLUGINS_DIR and sift loads it at startup. A plugin
+# registers new scoring signals, ingest normalizers, and outbound actions
+# through a register(sift) function — see plugins/README.md for the API and
+# examples/plugins/ for working examples. A broken plugin is skipped with a
+# warning, never a crash.
+#
+# Plugins are arbitrary Python running with sift's privileges — only install
+# code you have read and trust.
+# ---------------------------------------------------------------------------
+ENABLE_PLUGINS = True
+PLUGINS_DIR = os.environ.get("SIFT_PLUGINS_DIR", "plugins")
 
 # ---------------------------------------------------------------------------
 # Server

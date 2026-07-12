@@ -57,4 +57,7 @@ def handle_ingest(h, normalize_fn):
         target=enrich_and_rescore, args=(alert_id, alert, verdict), daemon=True
     ).start()
 
-    h._send_json(200, {"id": alert_id, "score": score, "verdict": verdict, "receipt": receipt})
+    h._send_json(200, {
+        "id": alert_id, "score": score, "verdict": verdict, "receipt": receipt,
+        "attack": alert.get("attack") or [],
+    })

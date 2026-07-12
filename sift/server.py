@@ -3,12 +3,14 @@
 from http.server import ThreadingHTTPServer
 
 import config
+from . import plugins
 from .storage import db
 from .routes import Handler, WEBHOOK_NORMALIZERS
 
 
 def main():
     db.init_db()
+    plugins.load_plugins()
     server = ThreadingHTTPServer((config.HOST, config.PORT), Handler)
     print("\n  sift is listening")
     print(f"  dashboard : http://{config.HOST}:{config.PORT}/")
@@ -24,6 +26,10 @@ def main():
     if config.LOCAL_BLOCKLIST_PATH:
         keys.append("local blocklist")
     print(f"  enrichment: {', '.join(keys) if keys else 'off (no API keys set — that is fine)'}")
+    if plugins.LOADED or plugins.FAILED:
+        loaded = ", ".join(plugins.LOADED) if plugins.LOADED else "none"
+        print(f"  plugins   : {len(plugins.LOADED)} loaded ({loaded})"
+              + (f", {len(plugins.FAILED)} skipped — see warnings above" if plugins.FAILED else ""))
     if config.THEHIVE_URL and not config.THEHIVE_URL.startswith("https://"):
         print("  WARNING: THEHIVE_URL is not https — API token will be sent in cleartext\n")
     if not db.has_any_user():

@@ -76,6 +76,10 @@ def cmd_send(args):
         if "_enrich_meta" in item:
             continue
         print(f"    {sign(item['points']):>5}  {item['label']}  —  {item['detail']}")
+    tags = result.get("attack") or []
+    if tags:
+        pretty = ", ".join(f"{t['id']} {t['name']}".strip() for t in tags)
+        print(f"  att&ck  : {pretty}")
     print(f"\n  view at : {base}/alert/{result['id']}\n")
 
 

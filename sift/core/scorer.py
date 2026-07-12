@@ -13,8 +13,9 @@ import re
 import sys
 
 import config
+from .. import plugins
 from ..storage import db
-from . import enrich
+from . import attack, enrich
 from .checks import ALL_CHECKS
 
 
@@ -81,7 +82,7 @@ def _build_enrich_context(alert):
 
 def _run_checks(alert, ctx):
     receipt = []
-    for check in ALL_CHECKS:
+    for check in ALL_CHECKS + plugins.SIGNALS:
         try:
             line = check(alert, ctx)
         except Exception as exc:
@@ -101,10 +102,19 @@ def decide(score):
 
 
 def score_alert(alert):
-    """Returns (score, verdict, receipt) using local DB context only (no network)."""
+    """Returns (score, verdict, receipt) using local DB context only (no network).
+
+    Also tags the alert with MITRE ATT&CK techniques (alert["attack"]) as a
+    side effect — tags never move the score, they just travel with the alert.
+    """
     ctx = _build_local_context(alert)
     receipt = _run_checks(alert, ctx)
     score = sum(line["points"] for line in receipt)
+    try:
+        alert["attack"] = attack.map_techniques(alert)
+    except Exception as exc:
+        print(f"  [scorer] attack tagging failed: {exc!r}", file=sys.stderr)
+        alert["attack"] = []
     return score, decide(score), receipt
 
 
