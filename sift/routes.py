@@ -10,7 +10,7 @@ import config
 from .storage import db
 from .ui import views
 from . import ratelimit
-from .handlers.dashboard import handle_dashboard, handle_alert_detail, handle_cases, handle_case
+from .handlers.dashboard import handle_dashboard, handle_alert_detail, handle_cases, handle_case, handle_metrics
 from .handlers.webhooks import WEBHOOK_NORMALIZERS, handle_ingest
 from .handlers.feedback import (
     handle_login, handle_logout,
@@ -116,6 +116,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/cases":
             return handle_cases(self, sess)
+
+        if path == "/metrics":
+            return handle_metrics(self, sess)
 
         m = re.fullmatch(r"/case/(user|ip|target)/([^/]+)", path)
         if m:

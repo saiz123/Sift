@@ -164,6 +164,15 @@ td.mono, .mono { font-family:var(--mono); }
 .stamp .why { display:block; font-size:9.5px; letter-spacing:1px; font-weight:600;
   margin-top:4px; color:#6b6f77; }
 
+/* MITRE ATT&CK tags on the receipt */
+.attack-tags { display:flex; flex-wrap:wrap; gap:6px; justify-content:center;
+  border-bottom:2px dashed var(--paper-line); padding-bottom:12px; margin-bottom:12px; }
+.attack-tag { font-size:10.5px; font-weight:600; color:#4a4e57;
+  border:1px solid var(--paper-line); border-radius:4px; padding:2px 7px;
+  background:rgba(0,0,0,.03); white-space:nowrap; }
+.attack-tag:hover { border-color:#4a4e57; }
+.attack-tag .tname { font-weight:400; color:#6b6f77; }
+
 /* feedback */
 .feedback { margin-top:24px; }
 .feedback form { display:flex; gap:12px; flex-wrap:wrap; }
@@ -189,6 +198,15 @@ details.raw summary { cursor:pointer; color:var(--muted); font-family:var(--mono
 details.raw pre { background:var(--slate-850); border:1px solid var(--line);
   border-radius:8px; padding:16px; overflow:auto; font-size:12.5px;
   color:var(--muted); max-height:420px; }
+
+/* metrics */
+.chart-card { background:var(--slate-850); border:1px solid var(--line);
+  border-radius:10px; padding:18px 20px; margin-bottom:26px; }
+.chart-card svg { display:block; width:100%; height:auto; }
+.legend { display:flex; gap:16px; flex-wrap:wrap; margin-top:10px;
+  font-family:var(--mono); font-size:11px; color:var(--muted); }
+.legend .swatch { display:inline-block; width:10px; height:10px;
+  border-radius:2px; margin-right:5px; vertical-align:-1px; }
 
 a:focus-visible, .btn:focus-visible, summary:focus-visible {
   outline:2px solid var(--accent); outline-offset:2px; }
@@ -431,7 +449,10 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
 
     toolbar = '<div class="toolbar"><div class="chips">' + "".join(chips) + "</div>" + search + "</div>"
     hint = '<div class="hint">j/k or &uarr;/&darr; select &middot; enter open &middot; / search</div>' if alerts else ""
-    body = _masthead('<a class="back" href="/cases">Cases</a>', username=username) + toolbar + hint + table
+    body = _masthead(
+        '<a class="back" href="/cases">Cases</a> <a class="back" href="/metrics">Metrics</a>',
+        username=username,
+    ) + toolbar + hint + table
     return page("sift — triage queue", body)
 
 
@@ -470,7 +491,10 @@ def render_cases(cases, username=None):
             "</div></div>"
         )
     body = (
-        _masthead('<a class="back" href="/">&larr; queue</a>', username=username)
+        _masthead(
+            '<a class="back" href="/">&larr; queue</a> <a class="back" href="/metrics">Metrics</a>',
+            username=username,
+        )
         + '<p class="panel-label">Cases &mdash; related activity worth triaging together</p>'
         + table
     )
@@ -517,6 +541,29 @@ def render_case(dimension, value, alerts, username=None, csrf_token=""):
 
     body = _masthead('<a class="back" href="/cases">&larr; cases</a>', username=username) + header + table
     return page(f"sift — case: {value}", body)
+
+
+def _attack_url(technique_id):
+    return "https://attack.mitre.org/techniques/" + technique_id.replace(".", "/") + "/"
+
+
+def _attack_tags_html(alert):
+    try:
+        tags = json.loads(alert.get("attack_json") or "[]")
+    except (TypeError, ValueError):
+        tags = []
+    if not tags:
+        return ""
+    chips = []
+    for tag in tags:
+        tid = tag.get("id", "")
+        name = tag.get("name", "")
+        label = f'{_esc(tid)}' + (f' <span class="tname">{_esc(name)}</span>' if name else "")
+        chips.append(
+            f'<a class="attack-tag" href="{_esc(_attack_url(tid))}" target="_blank" '
+            f'rel="noopener noreferrer" title="MITRE ATT&amp;CK {_esc(tid)}">{label}</a>'
+        )
+    return '<div class="attack-tags">' + "".join(chips) + "</div>"
 
 
 def _receipt_html(alert):
@@ -569,6 +616,7 @@ def _receipt_html(alert):
         '<div class="receipt">'
         '<div class="receipt-head"><div class="h">Why this verdict</div>'
         f'<div class="sub">alert #{alert["id"]} &middot; scored on arrival</div></div>'
+        + _attack_tags_html(alert)
         + "".join(lines)
         + f'<div class="total"><span>TOTAL</span><span class="pts">{total_sign}{abs(score)}</span></div>'
         + f'<div class="stamp-row"><span class="stamp {vc}">{_esc(alert["verdict"])}'
@@ -696,6 +744,192 @@ def render_detail(alert, filter_qs="", prev_id=None, next_id=None, username=None
     )
     body = masthead + hint + '<div class="detail">' + left + right + "</div>" + script
     return page(f"sift — alert #{alert['id']}", body)
+
+
+_VERDICT_COLORS = (("JUNK", "var(--junk)"), ("REVIEW", "var(--review)"), ("ESCALATE", "var(--escalate)"))
+
+
+def _volume_chart_svg(daily):
+    """Stacked bars, one per day: junk at the base, escalate on top."""
+    width, height, pad_top, pad_bottom = 960, 230, 14, 26
+    plot_h = height - pad_top - pad_bottom
+    n = len(daily) or 1
+    max_total = max((d["ESCALATE"] + d["REVIEW"] + d["JUNK"]) for d in daily) if daily else 0
+    max_total = max(max_total, 1)
+    slot = width / n
+    bar_w = min(slot * 0.62, 46)
+    parts = [
+        f'<line x1="0" y1="{height - pad_bottom}" x2="{width}" y2="{height - pad_bottom}"'
+        ' stroke="var(--line)" stroke-width="1"/>',
+        f'<text x="4" y="{pad_top + 4}" font-size="10" fill="var(--faint)"'
+        f' font-family="var(--mono)">{max_total}/day peak</text>',
+    ]
+    label_every = max(1, n // 7)
+    for i, d in enumerate(daily):
+        x = i * slot + (slot - bar_w) / 2
+        y = height - pad_bottom
+        for key, color in _VERDICT_COLORS:
+            v = d[key]
+            if not v:
+                continue
+            h = v / max_total * plot_h
+            y -= h
+            parts.append(
+                f'<rect x="{x:.1f}" y="{y:.1f}" width="{bar_w:.1f}" height="{h:.1f}"'
+                f' fill="{color}" rx="1.5"><title>{_esc(d["day"])}: {v} {key}</title></rect>'
+            )
+        if i % label_every == 0 or i == n - 1:
+            parts.append(
+                f'<text x="{x + bar_w / 2:.1f}" y="{height - 8}" font-size="10"'
+                f' fill="var(--faint)" text-anchor="middle" font-family="var(--mono)">'
+                f'{_esc(d["day"][5:])}</text>'
+            )
+    return (
+        f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="Alert volume per day">'
+        + "".join(parts) + "</svg>"
+    )
+
+
+def _fp_trend_svg(trend):
+    """False-alarm share of analyst decisions, per day with decisions."""
+    width, height, pad_top, pad_bottom, pad_x = 960, 190, 14, 26, 30
+    plot_h = height - pad_top - pad_bottom
+    plot_w = width - 2 * pad_x
+    n = len(trend)
+    parts = []
+    for frac, label in ((0.0, "0%"), (0.5, "50%"), (1.0, "100%")):
+        y = height - pad_bottom - frac * plot_h
+        parts.append(
+            f'<line x1="{pad_x}" y1="{y:.1f}" x2="{width - pad_x}" y2="{y:.1f}"'
+            ' stroke="var(--line)" stroke-width="1" stroke-dasharray="3,4"/>'
+            f'<text x="2" y="{y + 3:.1f}" font-size="10" fill="var(--faint)"'
+            f' font-family="var(--mono)">{label}</text>'
+        )
+    points = []
+    for i, d in enumerate(trend):
+        rate = (d["fp"] or 0) / d["decided"] if d["decided"] else 0
+        x = pad_x + (plot_w * i / (n - 1) if n > 1 else plot_w / 2)
+        y = height - pad_bottom - rate * plot_h
+        points.append((x, y, d, rate))
+    if len(points) > 1:
+        path = " ".join(f"{x:.1f},{y:.1f}" for x, y, _, _ in points)
+        parts.append(
+            f'<polyline points="{path}" fill="none" stroke="var(--accent)" stroke-width="2"/>'
+        )
+    label_every = max(1, n // 7)
+    for i, (x, y, d, rate) in enumerate(points):
+        parts.append(
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.5" fill="var(--accent)">'
+            f'<title>{_esc(d["day"])}: {d["fp"] or 0}/{d["decided"]} false alarms ({rate:.0%})</title></circle>'
+        )
+        if i % label_every == 0 or i == n - 1:
+            parts.append(
+                f'<text x="{x:.1f}" y="{height - 8}" font-size="10" fill="var(--faint)"'
+                f' text-anchor="middle" font-family="var(--mono)">{_esc(d["day"][5:])}</text>'
+            )
+    return (
+        f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="False-alarm rate per day">'
+        + "".join(parts) + "</svg>"
+    )
+
+
+def render_metrics(summary, daily, noisy, trend, techniques, username=None):
+    chips = [
+        f'<span class="chip"><span class="n">{summary["total"]}</span> alerts all-time</span>',
+        f'<span class="chip escalate"><span class="n">{summary["escalate_n"]}</span> escalated</span>',
+        f'<span class="chip review"><span class="n">{summary["review_n"]}</span> review</span>',
+        f'<span class="chip junk"><span class="n">{summary["junk_n"]}</span> junk</span>',
+        f'<span class="chip"><span class="n">{summary["decided"]}</span> analyst decisions</span>',
+    ]
+    if summary["fp_rate"] is not None:
+        chips.append(
+            f'<span class="chip"><span class="n">{summary["fp_rate"]:.0%}</span> false-alarm rate</span>'
+        )
+
+    legend = (
+        '<div class="legend">'
+        + "".join(
+            f'<span><span class="swatch" style="background:{color}"></span>{label.title()}</span>'
+            for label, color in reversed(_VERDICT_COLORS)
+        )
+        + "</div>"
+    )
+    volume = (
+        '<p class="panel-label">Alert volume &mdash; last 14 days</p>'
+        '<div class="chart-card">' + _volume_chart_svg(daily) + legend + "</div>"
+    )
+
+    if trend:
+        fp_chart = (
+            '<p class="panel-label">False-alarm rate of analyst decisions &mdash; last 30 days</p>'
+            '<div class="chart-card">' + _fp_trend_svg(trend) + "</div>"
+        )
+    else:
+        fp_chart = (
+            '<p class="panel-label">False-alarm rate of analyst decisions &mdash; last 30 days</p>'
+            '<div class="chart-card"><div class="empty" style="padding:30px">'
+            "No analyst decisions yet — mark alerts as real threats or false alarms "
+            "and the trend appears here.</div></div>"
+        )
+
+    if noisy:
+        rows = "".join(
+            f'<tr><td class="mono" data-label="Rule">{_esc(r["rule_id"])}</td>'
+            f'<td data-label="Description"><div class="rule-desc" style="max-width:none">{_esc(r["rule_desc"] or "—")}</div></td>'
+            f'<td class="num" data-label="Decisions">{r["total"]}</td>'
+            f'<td class="num" data-label="False alarms">{r["fp"]}</td>'
+            f'<td class="num" data-label="FP rate">{r["fp"] / r["total"]:.0%}</td>'
+            f'<td class="num" data-label="Current penalty">{r["penalty"]:+d}</td></tr>'
+            for r in noisy
+        )
+        noisy_html = (
+            '<p class="panel-label">Noisiest rules &mdash; ranked by confirmed false-alarm rate</p>'
+            '<div class="table-wrap" style="margin-bottom:26px"><table><thead><tr>'
+            "<th>Rule</th><th>Description</th>"
+            '<th style="text-align:right">Decisions</th><th style="text-align:right">False alarms</th>'
+            '<th style="text-align:right">FP rate</th><th style="text-align:right">Current penalty</th>'
+            "</tr></thead><tbody>" + rows + "</tbody></table></div>"
+        )
+    else:
+        noisy_html = (
+            '<p class="panel-label">Noisiest rules</p>'
+            '<div class="table-wrap" style="margin-bottom:26px"><div class="empty">'
+            "No rule has a confirmed false alarm yet. The learning loop starts with "
+            "your first <b>Mark false alarm</b> click.</div></div>"
+        )
+
+    if techniques:
+        rows = "".join(
+            f'<tr><td class="mono" data-label="Technique">'
+            f'<a href="{_esc(_attack_url(t["id"]))}" target="_blank" rel="noopener noreferrer" '
+            f'style="color:var(--accent)">{_esc(t["id"])}</a></td>'
+            f'<td data-label="Name">{_esc(t["name"] or "—")}</td>'
+            f'<td class="num" data-label="Alerts">{t["count"]}</td></tr>'
+            for t in techniques
+        )
+        attack_html = (
+            '<p class="panel-label">MITRE ATT&amp;CK techniques &mdash; last 30 days</p>'
+            '<div class="table-wrap"><table><thead><tr>'
+            '<th>Technique</th><th>Name</th><th style="text-align:right">Alerts</th>'
+            "</tr></thead><tbody>" + rows + "</tbody></table></div>"
+        )
+    else:
+        attack_html = (
+            '<p class="panel-label">MITRE ATT&amp;CK techniques &mdash; last 30 days</p>'
+            '<div class="table-wrap"><div class="empty">No technique tags yet. Alerts are '
+            "tagged automatically from the source's own MITRE data or the rule description."
+            "</div></div>"
+        )
+
+    body = (
+        _masthead(
+            '<a class="back" href="/">&larr; queue</a> <a class="back" href="/cases">Cases</a>',
+            username=username,
+        )
+        + '<div class="toolbar"><div class="chips">' + "".join(chips) + "</div></div>"
+        + volume + fp_chart + noisy_html + attack_html
+    )
+    return page("sift — metrics", body)
 
 
 _INPUT_STYLE = (

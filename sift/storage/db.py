@@ -119,7 +119,7 @@ def init_db():
             """
         )
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(alerts)").fetchall()}
-        for col in ("snoozed_until", "source", "analyst_user", "decision_reason"):
+        for col in ("snoozed_until", "source", "analyst_user", "decision_reason", "attack_json"):
             if col not in cols:
                 conn.execute(f"ALTER TABLE alerts ADD COLUMN {col} TEXT")
 
@@ -162,8 +162,8 @@ def insert_alert(alert, score, verdict, receipt):
             """
             INSERT INTO alerts (received_at, source, rule_id, rule_desc, rule_level,
                                 src_ip, src_user, target, file_hash,
-                                score, verdict, receipt_json, raw_json)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                score, verdict, receipt_json, raw_json, attack_json)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 _now(),
@@ -179,6 +179,7 @@ def insert_alert(alert, score, verdict, receipt):
                 verdict,
                 json.dumps(receipt),
                 json.dumps(alert.get("raw", {})),
+                json.dumps(alert.get("attack") or []),
             ),
         )
         alert_id = cur.lastrowid
@@ -533,6 +534,121 @@ def list_case_alerts(dimension, value, window_hours):
             (value, cutoff),
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+# --- metrics ----------------------------------------------------------------
+
+def daily_verdict_counts(days=14):
+    """
+    Alert volume per day per verdict for the last `days` days, oldest first.
+    Every day in the window is present even when nothing arrived — the chart
+    should show quiet days, not skip them.
+    """
+    today = dt.date.today()
+    cutoff = (today - dt.timedelta(days=days - 1)).isoformat()
+    with _db() as conn:
+        rows = conn.execute(
+            """
+            SELECT substr(received_at, 1, 10) AS day, verdict, COUNT(*) AS n
+            FROM alerts WHERE received_at >= ?
+            GROUP BY day, verdict
+            """,
+            (cutoff,),
+        ).fetchall()
+    series = {
+        (today - dt.timedelta(days=i)).isoformat(): {"ESCALATE": 0, "REVIEW": 0, "JUNK": 0}
+        for i in range(days - 1, -1, -1)
+    }
+    for r in rows:
+        if r["day"] in series and r["verdict"] in series[r["day"]]:
+            series[r["day"]][r["verdict"]] = r["n"]
+    return [{"day": day, **counts} for day, counts in series.items()]
+
+
+def noisiest_rules(limit=10):
+    """Rules ranked by analyst-confirmed false-positive rate, worst first."""
+    with _db() as conn:
+        rows = conn.execute(
+            """
+            SELECT rs.rule_id, rs.total, rs.fp,
+                   (SELECT a.rule_desc FROM alerts a
+                    WHERE a.rule_id = rs.rule_id AND a.rule_desc IS NOT NULL
+                    ORDER BY a.id DESC LIMIT 1) AS rule_desc
+            FROM rule_stats rs
+            WHERE rs.total > 0 AND rs.fp > 0
+            ORDER BY CAST(rs.fp AS REAL) / rs.total DESC, rs.total DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def feedback_trend(days=30):
+    """
+    Per-day analyst decisions and how many were false alarms, oldest first.
+    Only days with at least one decision appear.
+    """
+    cutoff = (dt.date.today() - dt.timedelta(days=days - 1)).isoformat()
+    with _db() as conn:
+        rows = conn.execute(
+            """
+            SELECT substr(decided_at, 1, 10) AS day,
+                   COUNT(*) AS decided,
+                   SUM(analyst_verdict = 'false_positive') AS fp
+            FROM alerts
+            WHERE analyst_verdict IS NOT NULL AND decided_at >= ?
+            GROUP BY day ORDER BY day
+            """,
+            (cutoff,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def metrics_summary():
+    """All-time headline numbers for the metrics page."""
+    with _db() as conn:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   SUM(verdict = 'ESCALATE') AS escalate_n,
+                   SUM(verdict = 'REVIEW') AS review_n,
+                   SUM(verdict = 'JUNK') AS junk_n,
+                   SUM(analyst_verdict IS NOT NULL) AS decided,
+                   SUM(analyst_verdict = 'false_positive') AS fp
+            FROM alerts
+            """
+        ).fetchone()
+    out = {k: (row[k] or 0) for k in row.keys()}
+    out["fp_rate"] = (out["fp"] / out["decided"]) if out["decided"] else None
+    return out
+
+
+def top_attack_techniques(days=30, limit=10):
+    """Most-seen MITRE ATT&CK techniques over the last `days` days."""
+    cutoff = (dt.date.today() - dt.timedelta(days=days - 1)).isoformat()
+    counts = {}
+    names = {}
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT attack_json FROM alerts"
+            " WHERE received_at >= ? AND attack_json IS NOT NULL AND attack_json != '[]'",
+            (cutoff,),
+        ).fetchall()
+    for r in rows:
+        try:
+            tags = json.loads(r["attack_json"])
+        except (TypeError, ValueError):
+            continue
+        for tag in tags:
+            tid = tag.get("id")
+            if not tid:
+                continue
+            counts[tid] = counts.get(tid, 0) + 1
+            if tag.get("name"):
+                names[tid] = tag["name"]
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
+    return [{"id": tid, "name": names.get(tid, ""), "count": n} for tid, n in ranked]
 
 
 # --- enrichment cache -----------------------------------------------------
