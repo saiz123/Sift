@@ -114,12 +114,14 @@ jobs:
 
       - name: Oversized request body rejected (413)
         run: |
-          big_body=$(python3 -c "import json; print(json.dumps({'data': 'x' * 600000}))")
+          # Body must exceed MAX_BODY_BYTES (1 MB), and must go via a file —
+          # a megabyte-sized single argv entry exceeds Linux's per-arg limit.
+          python3 -c "import json; open('big.json','w').write(json.dumps({'data': 'x' * 1200000}))"
           status=$(curl -s -o /dev/null -w "%{http_code}" \
             -X POST http://localhost:8000/webhook/wazuh \
             -H "Content-Type: application/json" \
-            -d "$big_body")
-          echo "POST /webhook/wazuh (600 KB) → $status"
+            --data-binary @big.json)
+          echo "POST /webhook/wazuh (1.2 MB) → $status"
           [ "$status" = "413" ]
 
       - name: Print container logs on failure
