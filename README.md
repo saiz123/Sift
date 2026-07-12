@@ -5,7 +5,7 @@
 [![CI](https://github.com/saiz123/Sift/actions/workflows/ci.yml/badge.svg)](https://github.com/saiz123/Sift/actions/workflows/ci.yml)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)
-![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+![License: Sustainable Use](https://img.shields.io/badge/license-Sustainable%20Use-orange)
 
 SOC analysts drown in alerts — hundreds a day, most of them false alarms. Classic SOAR follows rigid playbooks that break on anything new; AI triage products are expensive, closed boxes that say *what* but never *why*. Analysts stop trusting them. Real threats stay buried.
 
@@ -13,6 +13,7 @@ sift is a small, opinionated answer to that gap:
 
 - **It shows its work.** Every alert gets an itemised *receipt* — each signal, the points it added or removed, and a plain-English reason. An analyst can agree or overrule in five seconds.
 - **It learns from you.** When an analyst marks an alert a false alarm, the rule that fired it is trusted a little less next time — automatically, visibly, no playbook to rewrite.
+- **It speaks ATT&CK.** Alerts are tagged with MITRE ATT&CK technique IDs — from the source's own mapping when it has one, from a keyword table when it doesn't — and a `/metrics` page tracks volume, false-alarm rates, and your noisiest rules.
 - **It runs anywhere.** Pure Python standard library. No `pip install`, no CDN, no web fonts. Clone and run — including on an air-gapped box.
 - **No ongoing cost.** Every signal runs on data it already owns. No per-alert API fee, no AI subscription.
 
@@ -31,6 +32,8 @@ sift is a small, opinionated answer to that gap:
 **Cases** — correlated alerts grouped by rule × target pivot.
 
 ![Cases](docs/screenshots/cases.svg)
+
+**Metrics** — `/metrics` shows alert volume by verdict, the false-alarm-rate trend of analyst decisions, the noisiest rules with the penalty each currently carries, and the most-seen ATT&CK techniques. Inline SVG, no chart library.
 
 ---
 
@@ -175,6 +178,18 @@ After 12 'false alarm' verdicts:  deep JUNK    (+20 − 34 = −14)
 The penalty scales with the **lower bound of a Wilson confidence interval** on the false-positive rate — one early false-alarm barely moves the score, and the penalty firms up as more decisions come in. No arbitrary "wait for N observations" cliff.
 
 Once a (rule, target) pair has `NOISY_RULE_MIN_PER_ASSET` or more of its own decisions, the penalty uses that pair's track record instead of the rule's global one — a rule noisy on one host doesn't quiet down everywhere.
+
+### MITRE ATT&CK tagging
+
+Every alert is tagged with ATT&CK technique IDs, shown as clickable chips on the receipt and returned in the webhook response. Tags never move the score — they translate the alert into the vocabulary your team (and your other tools) already speak. Three sources, in order of trust:
+
+1. **The source's own mapping** — Wazuh `rule.mitre.id`, Elastic ECS `threat.technique.id`, Microsoft Graph `mitreTechniques`.
+2. **Your mapping** — pin in-house rules to techniques via `ATTACK_RULE_MAP` in `config.py`.
+3. **Keyword fallback** — a curated table of rule-description keywords ("brute force" → T1110, "mimikatz" → T1003, …), extendable via `ATTACK_EXTRA_KEYWORDS`.
+
+### Metrics
+
+`/metrics` answers "is sift actually helping?" with data it already has: alert volume per day stacked by verdict, the false-alarm rate of analyst decisions over time, the noisiest rules ranked by confirmed FP rate — including the exact Wilson penalty each carries right now — and the most-seen ATT&CK techniques. Everything renders as inline SVG from the SQLite database; there is no chart library, no CDN, and it works air-gapped like everything else.
 
 ### Cases
 
@@ -376,6 +391,9 @@ Everything tunable is in [`config.py`](config.py). The main dials:
 | `THREAT_FEED_REFRESH_HOURS` | 12 | How often to re-fetch feeds |
 | `GENERIC_FIELD_MAP` | *(dict)* | Dotted-path field map for `/webhook/generic` |
 | `SESSION_MAX_HOURS` | 24 | Login session TTL (`SIFT_SESSION_HOURS` env var) |
+| `ENABLE_ATTACK_TAGGING` | True | Toggle MITRE ATT&CK technique tagging |
+| `ATTACK_RULE_MAP` | *(dict)* | Pin rule IDs to technique IDs (`{"100002": ["T1110"]}`) |
+| `ATTACK_EXTRA_KEYWORDS` | *(dict)* | Extra description keywords → technique ID |
 
 Edit `config.py`, save, restart sift.
 
@@ -399,16 +417,17 @@ sift/
     normalize.py           raw alert JSON → flat internal dict (8 source formats)
     checks.py              individual signals — each returns one receipt line or nothing
     scorer.py              gather context, run checks, sum to score + verdict
+    attack.py              MITRE ATT&CK technique tagging (native IDs + keyword fallback)
     enrich.py              AbuseIPDB / VirusTotal lookups + free bulk IP threat feeds
 
   storage/
     db.py                  SQLite: alerts, rule stats, enrichment cache, users, sessions
 
   ui/
-    views.py               dashboard, alert detail, cases, login page
+    views.py               dashboard, alert detail, cases, metrics, login page
 
   handlers/
-    dashboard.py           GET /  /alert/<id>  /cases  /case/<dim>/<val>
+    dashboard.py           GET /  /alert/<id>  /cases  /case/<dim>/<val>  /metrics
     webhooks.py            POST /webhook/<source>
     feedback.py            POST /feedback  /snooze  /unsnooze  /bulk-feedback  /login  /logout
 
@@ -419,6 +438,7 @@ tests/
   test_scorer.py              14 scorer integration tests
   test_db_feedback.py         16 database feedback / audit-log tests
   test_webhook_ingest.py      12 end-to-end HTTP round-trip tests
+  test_attack_metrics.py      16 ATT&CK tagging + metrics query tests
 
 sample_alerts/             one JSON file per source, covers JUNK / REVIEW / ESCALATE
 docs/
@@ -435,7 +455,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-107 tests, zero external dependencies, runs in under 3 seconds. The CI matrix covers Python 3.10, 3.11, and 3.12.
+123 tests, zero external dependencies, runs in under 3 seconds. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 
@@ -474,8 +494,11 @@ Every milestone is held to the same bar: **no AI model, no third-party API requi
 | v1.2 | Alert correlation / cases view | ✅ Shipped |
 | v1.3 | Free bulk threat-intel feeds (Feodo Tracker, SSLBL, Tor) | ✅ Shipped |
 | v1.4 | CrowdStrike + osquery sources, auth + roles, package split, CI, Docker, ServiceNow | ✅ Shipped |
-| v1.5 | Metrics dashboard (alert volume over time, top noisy rules, FP rate trends) | Planned |
-| v1.6 | MITRE ATT&CK technique tagging on receipt lines | Planned |
+| v1.5 | Metrics dashboard (alert volume over time, top noisy rules, FP rate trends) | ✅ Shipped |
+| v1.6 | MITRE ATT&CK technique tagging, Sustainable Use License, pip packaging | ✅ Shipped |
+| v1.7 | Plugin architecture: signal / normalizer / outbound-action interfaces for community extensions | Planned |
+| v1.8 | OCSF (Open Cybersecurity Schema Framework) ingest | Planned |
+| v1.9 | Detection-effectiveness eval harness — published precision/recall on labeled datasets | Planned |
 
 Contributions welcome — the codebase is small on purpose so a new signal or a new source is an afternoon, not a project.
 
@@ -483,4 +506,22 @@ Contributions welcome — the codebase is small on purpose so a new signal or a 
 
 ## License
 
-MIT — do what you like, no warranty.
+sift is [**fair-code**](https://faircode.io), distributed under the
+[**Sustainable Use License**](LICENSE.md) (the same license model as n8n,
+based on the Elastic License 2.0 lineage).
+
+In plain terms:
+
+- **Free to use, modify, and self-host** for your own internal business
+  purposes or any non-commercial / personal use — individuals, companies,
+  homelabs, air-gapped SOCs, all of it.
+- **Free to redistribute** for non-commercial purposes, free of charge.
+- **Not allowed:** reselling sift, or offering it to third parties as a paid
+  product or hosted service, without a commercial license.
+
+The source is open to read, audit, and extend — which for a triage tool whose
+whole argument is *transparency*, is the point. If you want to build a
+commercial offering on sift (e.g. an MSSP service or managed hosting), open
+an issue to talk about a commercial license.
+
+Versions up to and including v1.4 were released under MIT and remain MIT.
