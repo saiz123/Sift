@@ -35,7 +35,7 @@ body {
   -webkit-font-smoothing:antialiased;
 }
 a { color:inherit; text-decoration:none; }
-.wrap { max-width:1040px; margin:0 auto; padding:32px 20px 80px; }
+.wrap { max-width:1200px; margin:0 auto; padding:32px 20px 80px; }
 
 /* header */
 .masthead { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap;
@@ -142,7 +142,7 @@ td.mono, .mono { font-family:var(--mono); }
   padding-bottom:14px; margin-bottom:16px; }
 .receipt-head .h { font-weight:600; font-size:15px; letter-spacing:0.3px; }
 .receipt-head .sub { color:#7c8088; font-size:11.5px; margin-top:3px; }
-.li { display:flex; align-items:baseline; gap:8px; padding:7px 0; }
+.li { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; padding:7px 0; }
 .li .label { flex:0 0 auto; font-weight:600; }
 .li .leader { flex:1 1 auto; border-bottom:1px dotted var(--paper-line); transform:translateY(-3px); }
 .li .pts { flex:0 0 auto; font-weight:600; font-variant-numeric:tabular-nums; }

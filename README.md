@@ -21,19 +21,23 @@ sift is a small, opinionated answer to that gap:
 
 ## Screenshots
 
-**Dashboard** — alert feed with verdict badges, score columns, and bulk-triage controls.
+Real captures of a running sift (demo data; regenerate with `python docs/capture_screenshots.py`).
 
-![Dashboard](docs/screenshots/dashboard.svg)
+**Dashboard** — alert feed with verdict badges, score columns, filters, and bulk-triage controls.
 
-**Alert detail & receipt** — every scoring point explained, one-click feedback, snooze timer.
+![Dashboard](docs/screenshots/dashboard.png)
 
-![Alert detail](docs/screenshots/alert-detail.svg)
+**Alert detail & receipt** — every scoring point explained, ATT&CK technique tags, one-click feedback, snooze timer, and the alert's full audit history.
 
-**Cases** — correlated alerts grouped by rule × target pivot.
+![Alert detail](docs/screenshots/alert-detail.png)
 
-![Cases](docs/screenshots/cases.svg)
+**Cases** — correlated alerts grouped by shared source user, source IP, or target.
 
-**Metrics** — `/metrics` shows alert volume by verdict, the false-alarm-rate trend of analyst decisions, the noisiest rules with the penalty each currently carries, and the most-seen ATT&CK techniques. Inline SVG, no chart library.
+![Cases](docs/screenshots/cases.png)
+
+**Metrics** — alert volume by verdict, the false-alarm-rate trend of analyst decisions, the noisiest rules with the penalty each currently carries, and the most-seen ATT&CK techniques. Inline SVG, no chart library.
+
+![Metrics](docs/screenshots/metrics.png)
 
 ---
 
@@ -504,7 +508,7 @@ examples/plugins/          working example plugins: signal, normalizer, action
 eval/                      labeled starter dataset for cli.py eval
 sample_alerts/             one JSON file per source, covers JUNK / REVIEW / ESCALATE
 docs/
-  screenshots/             SVG UI mockups (regenerate with python docs/make_screenshots.py)
+  screenshots/             real UI captures (regenerate with python docs/capture_screenshots.py)
 ```
 
 ---
@@ -522,8 +526,10 @@ python -m unittest discover -s tests -v
 **Regenerate screenshots**
 
 ```bash
-python docs/make_screenshots.py
+python docs/capture_screenshots.py
 ```
+
+Seeds a scratch database with demo data, serves sift locally, and captures the README screenshots with headless Chrome — real renders, not mockups.
 
 **Add a new source**
 
