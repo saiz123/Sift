@@ -9,14 +9,29 @@ from ..ui import views
 from ._utils import _parse_filter, _filter_qs, _neighbor_ids
 
 
+PAGE_SIZE = 50
+
+
 def handle_dashboard(h, parsed, sess):
     params = urllib.parse.parse_qs(parsed.query)
     verdict, q, snoozed, age_hours = _parse_filter(params)
-    alerts = db.list_alerts(verdict_filter=verdict, q=q, snoozed=snoozed, min_age_hours=age_hours)
+    try:
+        page_n = max(1, int(params.get("page", ["1"])[0]))
+    except ValueError:
+        page_n = 1
+    # Fetch one extra row to learn whether an older page exists.
+    alerts = db.list_alerts(
+        verdict_filter=verdict, q=q, snoozed=snoozed, min_age_hours=age_hours,
+        limit=PAGE_SIZE + 1, offset=(page_n - 1) * PAGE_SIZE,
+    )
+    has_next = len(alerts) > PAGE_SIZE
+    alerts = alerts[:PAGE_SIZE]
     h._send(200, views.render_dashboard(
         alerts, db.verdict_counts(), verdict, q,
         snoozed=snoozed, age=age_hours, snoozed_n=db.snoozed_count(),
         username=sess["username"], csrf_token=sess["csrf_token"],
+        is_admin=(sess["role"] == "admin"),
+        page_n=page_n, has_next=has_next,
     ))
 
 
@@ -31,12 +46,15 @@ def handle_alert_detail(h, parsed, alert_id, sess):
     h._send(200, views.render_detail(
         alert, filter_qs=filter_qs, prev_id=prev_id, next_id=next_id,
         username=sess["username"], csrf_token=sess["csrf_token"],
+        events=db.get_alert_events(alert_id),
     ))
 
 
 def handle_cases(h, sess):
     cases = db.list_cases(config.CASE_WINDOW_HOURS, config.CASE_MIN_ALERTS)
-    h._send(200, views.render_cases(cases, username=sess["username"]))
+    h._send(200, views.render_cases(
+        cases, username=sess["username"], is_admin=(sess["role"] == "admin"),
+    ))
 
 
 def handle_metrics(h, sess):
@@ -50,7 +68,7 @@ def handle_metrics(h, sess):
         noisy,
         db.feedback_trend(days=30),
         db.top_attack_techniques(days=30, limit=10),
-        username=sess["username"],
+        username=sess["username"], is_admin=(sess["role"] == "admin"),
     ))
 
 
@@ -61,4 +79,5 @@ def handle_case(h, dimension, value, sess):
     h._send(200, views.render_case(
         dimension, value, alerts,
         username=sess["username"], csrf_token=sess["csrf_token"],
+        is_admin=(sess["role"] == "admin"),
     ))

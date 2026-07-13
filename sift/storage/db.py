@@ -222,11 +222,12 @@ def _alert_filters(verdict_filter, q, snoozed, min_age_hours):
     return clauses, params
 
 
-def list_alerts(verdict_filter=None, q=None, snoozed=False, min_age_hours=None, limit=200):
+def list_alerts(verdict_filter=None, q=None, snoozed=False, min_age_hours=None, limit=200, offset=0):
     clauses, params = _alert_filters(verdict_filter, q, snoozed, min_age_hours)
-    query = "SELECT * FROM alerts WHERE " + " AND ".join(clauses) + " ORDER BY id DESC LIMIT ?"
+    query = ("SELECT * FROM alerts WHERE " + " AND ".join(clauses)
+             + " ORDER BY id DESC LIMIT ? OFFSET ?")
     with _db() as conn:
-        return [dict(r) for r in conn.execute(query, params + [limit]).fetchall()]
+        return [dict(r) for r in conn.execute(query, params + [limit, offset]).fetchall()]
 
 
 def list_alert_ids(verdict_filter=None, q=None, snoozed=False, min_age_hours=None, limit=200):
@@ -768,3 +769,53 @@ def list_users():
             "SELECT id, username, role, created_at FROM users ORDER BY id"
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def get_user(username):
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT id, username, role, created_at FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def count_admins():
+    with _db() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM users WHERE role = 'admin'"
+        ).fetchone()[0]
+
+
+def update_user_role(username, role):
+    if role not in ("admin", "analyst", "read_only"):
+        raise ValueError(f"unknown role {role!r}")
+    with _db() as conn:
+        cur = conn.execute(
+            "UPDATE users SET role = ? WHERE username = ?", (role, username)
+        )
+        return cur.rowcount > 0
+
+
+def update_user_password(username, new_password):
+    phash, salt = _hash_password(new_password)
+    with _db() as conn:
+        cur = conn.execute(
+            "UPDATE users SET password_hash = ?, salt = ? WHERE username = ?",
+            (phash, salt, username),
+        )
+        return cur.rowcount > 0
+
+
+def delete_user(username):
+    """Remove a user and every session they hold."""
+    with _db() as conn:
+        cur = conn.execute("DELETE FROM users WHERE username = ?", (username,))
+        conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
+        return cur.rowcount > 0
+
+
+def delete_sessions_for(username):
+    """Log a user out everywhere — used after password/role changes."""
+    with _db() as conn:
+        conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
