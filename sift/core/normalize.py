@@ -519,3 +519,98 @@ def normalize_osquery(raw):
         "timestamp": ts,
         "raw": raw,
     }
+
+
+# OCSF severity_id values, for the receipt's explanation line.
+_OCSF_SEVERITY_NAMES = {
+    0: "Unknown", 1: "Informational", 2: "Low", 3: "Medium",
+    4: "High", 5: "Critical", 6: "Fatal",
+}
+
+
+def normalize_ocsf(raw):
+    """
+    Turn an OCSF (Open Cybersecurity Schema Framework) event — typically a
+    Detection Finding (class_uid 2004) from any OCSF-speaking producer — into
+    sift's flat shape.
+
+    OCSF severity_id runs 0 (unknown) to 6 (fatal) and is scaled onto sift's
+    0-15 range. Returns None if the payload doesn't carry the OCSF markers
+    (class_uid + severity_id).
+    """
+    if not isinstance(raw, dict):
+        return None
+    if "class_uid" not in raw or "severity_id" not in raw:
+        return None
+
+    try:
+        severity_id = int(raw.get("severity_id") or 0)
+    except (TypeError, ValueError):
+        severity_id = 0
+    level = _scale_to_15(severity_id, 6)
+    sev_name = _to_str(raw.get("severity")) or _OCSF_SEVERITY_NAMES.get(severity_id, "Unknown")
+    severity_detail = f"OCSF severity {severity_id} of 6 ({sev_name}) -> level {level} of 15"
+
+    finding = raw.get("finding_info") if isinstance(raw.get("finding_info"), dict) else {}
+    evidence = _first_of(raw.get("evidences"))
+
+    rule_id = _first(
+        _dig(finding, "analytic", "uid"),
+        _dig(finding, "analytic", "name"),
+        _dig(raw, "metadata", "event_code"),
+        finding.get("uid"),
+        raw.get("class_uid"),
+    )
+
+    rule_desc = _first(
+        finding.get("title"),
+        raw.get("message"),
+        raw.get("class_name"),
+    )
+
+    src_ip = _first(
+        _dig(raw, "src_endpoint", "ip"),
+        _dig(evidence, "src_endpoint", "ip"),
+    )
+
+    src_user = _first(
+        _dig(raw, "actor", "user", "name"),
+        _dig(raw, "user", "name"),
+        _dig(evidence, "actor", "user", "name"),
+    )
+
+    target = _first(
+        _dig(raw, "device", "hostname"),
+        _dig(raw, "device", "name"),
+        _dig(raw, "dst_endpoint", "hostname"),
+        _dig(evidence, "device", "hostname"),
+    )
+
+    hashes = _first(
+        _dig(raw, "file", "hashes"),
+        _dig(evidence, "file", "hashes"),
+    )
+    file_hash = _dig(_first_of(hashes), "value")
+
+    # OCSF time is Unix epoch milliseconds; time_dt is the ISO form.
+    ts = _to_str(_first(raw.get("time_dt"), _dig(raw, "metadata", "original_time")))
+    if ts is None and raw.get("time"):
+        try:
+            import datetime as _dt
+            ts = _dt.datetime.utcfromtimestamp(float(raw["time"]) / 1000).isoformat() + "Z"
+        except Exception:
+            pass
+
+    return {
+        "source": "ocsf",
+        "rule_id": _to_str(rule_id),
+        "rule_desc": _to_str(rule_desc),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": _to_str(src_ip),
+        "src_user": _to_str(src_user),
+        "target": _to_str(target),
+        "file_hash": _to_str(file_hash),
+        "timestamp": ts,
+        "raw": raw,
+    }

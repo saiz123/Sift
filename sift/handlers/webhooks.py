@@ -14,6 +14,7 @@ from ..core.normalize import (
     normalize_generic,
     normalize_guardduty,
     normalize_m365,
+    normalize_ocsf,
     normalize_osquery,
     normalize_suricata,
     normalize_wazuh,
@@ -27,6 +28,7 @@ WEBHOOK_NORMALIZERS = {
     "/webhook/m365":         normalize_m365,
     "/webhook/crowdstrike":  normalize_crowdstrike,
     "/webhook/osquery":      normalize_osquery,
+    "/webhook/ocsf":         normalize_ocsf,
     "/webhook/generic":      normalize_generic,
 }
 
