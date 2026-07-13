@@ -1,0 +1,28 @@
+{
+  "class_uid": 2004,
+  "class_name": "Detection Finding",
+  "activity_id": 1,
+  "severity_id": 4,
+  "severity": "High",
+  "time": 1783948440000,
+  "message": "Multiple failed authentications followed by success",
+  "metadata": {
+    "version": "1.1.0",
+    "product": {"name": "Acme EDR", "vendor_name": "Acme"}
+  },
+  "finding_info": {
+    "uid": "f-20260712-0042",
+    "title": "Possible brute force: many failures then a success",
+    "analytic": {"uid": "acme-1042", "name": "Auth failure burst", "type": "rule"},
+    "attacks": [
+      {
+        "technique": {"uid": "T1110", "name": "Brute Force"},
+        "tactic": {"uid": "TA0006", "name": "Credential Access"}
+      }
+    ]
+  },
+  "src_endpoint": {"ip": "185.220.101.34", "port": 51820},
+  "dst_endpoint": {"hostname": "vpn-gw-01", "port": 443},
+  "device": {"hostname": "vpn-gw-01", "type": "VPN Gateway"},
+  "actor": {"user": {"name": "m.rivera", "type": "User"}}
+}

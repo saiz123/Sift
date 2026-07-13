@@ -147,6 +147,18 @@ def _native_techniques(raw):
     # Microsoft Graph Security: mitreTechniques = ["T1110", ...]
     found.extend(_as_list(raw.get("mitreTechniques")))
 
+    # OCSF: attacks = [{"technique": {"uid": "T1110", "name": ...}, ...}],
+    # at the top level or under finding_info.
+    finding = raw.get("finding_info")
+    attacks = _as_list(raw.get("attacks")) + (
+        _as_list(finding.get("attacks")) if isinstance(finding, dict) else []
+    )
+    for entry in attacks:
+        if isinstance(entry, dict) and isinstance(entry.get("technique"), dict):
+            uid = entry["technique"].get("uid")
+            if uid:
+                found.append(uid)
+
     return [str(t).upper() for t in found]
 
 

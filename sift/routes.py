@@ -16,6 +16,11 @@ from .handlers.feedback import (
     handle_login, handle_logout,
     handle_feedback, handle_snooze, handle_unsnooze, handle_bulk_feedback,
 )
+from .handlers.users import (
+    handle_users_page, handle_account_page,
+    handle_user_create, handle_user_role, handle_user_password,
+    handle_user_delete, handle_account_password,
+)
 
 
 def _parse_session_cookie(headers):
@@ -133,6 +138,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/metrics":
             return handle_metrics(self, sess)
 
+        if path == "/users":
+            return handle_users_page(self, parsed, sess)
+
+        if path == "/account":
+            return handle_account_page(self, parsed, sess)
+
         m = re.fullmatch(r"/case/(user|ip|target)/([^/]+)", path)
         if m:
             dimension = m.group(1)
@@ -176,6 +187,21 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/bulk-feedback":
             return handle_bulk_feedback(self)
+
+        if path == "/users/create":
+            return handle_user_create(self)
+
+        if path == "/users/role":
+            return handle_user_role(self)
+
+        if path == "/users/password":
+            return handle_user_password(self)
+
+        if path == "/users/delete":
+            return handle_user_delete(self)
+
+        if path == "/account/password":
+            return handle_account_password(self)
 
         return self._send_json(404, {"error": "not found"})
 

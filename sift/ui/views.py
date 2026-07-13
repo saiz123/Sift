@@ -192,6 +192,17 @@ td.mono, .mono { font-family:var(--mono); }
 .snooze form { display:flex; gap:12px; flex-wrap:wrap; }
 .snooze .decided { margin-bottom:12px; }
 
+/* audit timeline */
+.timeline { margin-top:24px; }
+.timeline ol { list-style:none; margin:0; padding:0; border-left:2px solid var(--line); }
+.timeline li { position:relative; padding:4px 0 4px 18px; font-size:12.5px; color:var(--muted); }
+.timeline li::before { content:""; position:absolute; left:-5px; top:11px;
+  width:8px; height:8px; border-radius:50%; background:var(--slate-700);
+  border:1px solid var(--line); }
+.timeline li.hot::before { background:var(--accent); border-color:var(--accent); }
+.timeline .t { font-family:var(--mono); font-size:11px; color:var(--faint); margin-right:8px; }
+.timeline .who { font-family:var(--mono); color:var(--text); }
+
 details.raw { margin-top:26px; }
 details.raw summary { cursor:pointer; color:var(--muted); font-family:var(--mono);
   font-size:13px; }
@@ -273,32 +284,61 @@ def _filter_qs(verdict, q, snoozed, age):
     return urllib.parse.urlencode(pairs)
 
 
+# Inline SVG favicon — the teal "s." wordmark, no file to serve, no CDN.
+_FAVICON = (
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E"
+    "%3Crect width='16' height='16' rx='3' fill='%23191f26'/%3E"
+    "%3Ctext x='8' y='12' font-size='11' font-family='monospace' font-weight='bold' "
+    "text-anchor='middle' fill='%2346a3a0'%3Es%3C/text%3E%3C/svg%3E"
+)
+
+
 def page(title, body):
     return (
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        f"<link rel=\"icon\" href=\"{_FAVICON}\">"
         "<title>" + _esc(title) + "</title><style>" + CSS + "</style></head>"
         "<body><div class=\"wrap\">" + body + "</div></body></html>"
     )
 
 
-def _masthead(nav_links="", username=None):
+def _masthead(nav_links="", username=None, is_admin=False):
     parts = []
+    if nav_links:
+        parts.append(nav_links)
+    if is_admin:
+        parts.append('<a class="back" href="/users">Users</a>')
     if username:
+        parts.append(f'<a class="back" href="/account">{_esc(username)}</a>')
         parts.append(
             f'<form method="post" action="/logout" style="display:inline">'
             f'<input type="hidden" name="csrf_token" value="">'
             f'<button type="submit" style="background:none;border:none;cursor:pointer;'
             f'font-family:var(--mono);font-size:12px;color:var(--muted);padding:0">'
-            f'sign out ({_esc(username)})</button></form>'
+            f'sign out</button></form>'
         )
-    if nav_links:
-        parts.append(nav_links)
     extra = f'<span class="nav-links">{"".join(parts)}</span>' if parts else ""
     return (
         '<div class="masthead"><span class="wordmark">si<b>ft</b>.</span>'
         '<span class="tagline">transparent alert triage</span>' + extra + "</div>"
     )
+
+
+def _banner(error=None, notice=None):
+    if error:
+        return (
+            '<div style="background:#2a1212;border:1px solid var(--escalate);color:#f0a4a1;'
+            'border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:13px">'
+            + _esc(error) + "</div>"
+        )
+    if notice:
+        return (
+            '<div style="background:#122a1a;border:1px solid #2f7d52;color:#7ed3a3;'
+            'border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:13px">'
+            + _esc(notice) + "</div>"
+        )
+    return ""
 
 
 AGE_OPTIONS = [
@@ -328,7 +368,7 @@ def _alert_row_html(a, href):
     )
 
 
-def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=None, snoozed_n=0, username=None, csrf_token=""):
+def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=None, snoozed_n=0, username=None, csrf_token="", is_admin=False, page_n=1, has_next=False):
     chips = []
     chip_defs = [
         (None, "all", sum(counts.values()), ""),
@@ -447,12 +487,26 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
             "</div></div>"
         )
 
+    pager = ""
+    if page_n > 1 or has_next:
+        def _page_href(n):
+            return _qs(verdict=active_filter, q=q, snoozed="1" if snoozed else None,
+                       age=age, page=n if n > 1 else None)
+        links = []
+        if page_n > 1:
+            links.append(f'<a class="back" href="{_page_href(page_n - 1)}">&larr; newer</a>')
+        links.append(f'<span style="color:var(--faint);font-family:var(--mono);font-size:12px">page {page_n}</span>')
+        if has_next:
+            links.append(f'<a class="back" href="{_page_href(page_n + 1)}">older &rarr;</a>')
+        pager = ('<div style="display:flex;gap:16px;justify-content:center;margin-top:16px">'
+                 + "".join(links) + "</div>")
+
     toolbar = '<div class="toolbar"><div class="chips">' + "".join(chips) + "</div>" + search + "</div>"
     hint = '<div class="hint">j/k or &uarr;/&darr; select &middot; enter open &middot; / search</div>' if alerts else ""
     body = _masthead(
         '<a class="back" href="/cases">Cases</a> <a class="back" href="/metrics">Metrics</a>',
-        username=username,
-    ) + toolbar + hint + table
+        username=username, is_admin=is_admin,
+    ) + toolbar + hint + table + pager
     return page("sift — triage queue", body)
 
 
@@ -460,7 +514,7 @@ _VERDICT_RANK = {"ESCALATE": 0, "REVIEW": 1, "JUNK": 2}
 DIMENSION_LABEL = {"user": "source user", "ip": "source IP", "target": "target"}
 
 
-def render_cases(cases, username=None):
+def render_cases(cases, username=None, is_admin=False):
     if cases:
         rows = []
         for c in cases:
@@ -493,7 +547,7 @@ def render_cases(cases, username=None):
     body = (
         _masthead(
             '<a class="back" href="/">&larr; queue</a> <a class="back" href="/metrics">Metrics</a>',
-            username=username,
+            username=username, is_admin=is_admin,
         )
         + '<p class="panel-label">Cases &mdash; related activity worth triaging together</p>'
         + table
@@ -501,7 +555,7 @@ def render_cases(cases, username=None):
     return page("sift — cases", body)
 
 
-def render_case(dimension, value, alerts, username=None, csrf_token=""):
+def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin=False):
     rollup = min((a["verdict"] for a in alerts), key=lambda v: _VERDICT_RANK.get(v, 2)) if alerts else "JUNK"
     vc = VERDICT_CLASS.get(rollup, "")
     label = DIMENSION_LABEL.get(dimension, dimension)
@@ -539,7 +593,7 @@ def render_case(dimension, value, alerts, username=None, csrf_token=""):
         "</div>"
     )
 
-    body = _masthead('<a class="back" href="/cases">&larr; cases</a>', username=username) + header + table
+    body = _masthead('<a class="back" href="/cases">&larr; cases</a>', username=username, is_admin=is_admin) + header + table
     return page(f"sift — case: {value}", body)
 
 
@@ -699,7 +753,46 @@ def _snooze_html(alert, filter_qs="", csrf_token=""):
     )
 
 
-def render_detail(alert, filter_qs="", prev_id=None, next_id=None, username=None, csrf_token=""):
+# Friendly labels for the audit timeline. Anything unlisted renders as its
+# raw event_type, so new event kinds appear without a views change.
+_EVENT_LABELS = {
+    "alert_ingested": "Alert received",
+    "alert_scored": "Scored",
+    "feedback_true_positive": "Confirmed real threat",
+    "feedback_false_positive": "Marked false alarm",
+    "snoozed": "Snoozed",
+    "unsnoozed": "Woken from snooze",
+    "notification_sent": "Notification sent",
+    "notification_failed": "Notification failed",
+}
+
+_EVENT_HOT = {"feedback_true_positive", "feedback_false_positive", "notification_sent"}
+
+
+def _timeline_html(events):
+    if not events:
+        return ""
+    items = []
+    for e in events:
+        label = _EVENT_LABELS.get(e["event_type"], e["event_type"])
+        detail_bits = []
+        if e.get("actor"):
+            detail_bits.append(f'<span class="who">{_esc(e["actor"])}</span>')
+        if e.get("new_value"):
+            detail_bits.append(_esc(e["new_value"]))
+        hot = " hot" if e["event_type"] in _EVENT_HOT else ""
+        items.append(
+            f'<li class="{hot.strip()}"><span class="t">{_esc(_fmt_time(e["created_at"]))}</span>'
+            f'{_esc(label)}' + (f' &middot; {" &middot; ".join(detail_bits)}' if detail_bits else "")
+            + "</li>"
+        )
+    return (
+        '<div class="timeline"><p class="panel-label">History</p><ol>'
+        + "".join(items) + "</ol></div>"
+    )
+
+
+def render_detail(alert, filter_qs="", prev_id=None, next_id=None, username=None, csrf_token="", events=None):
     raw_pretty = json.dumps(json.loads(alert["raw_json"]), indent=2)
     suffix = f"?{filter_qs}" if filter_qs else ""
     nav = ['<a class="back" href="/' + suffix + '">&larr; back to queue</a>']
@@ -725,6 +818,7 @@ def render_detail(alert, filter_qs="", prev_id=None, next_id=None, username=None
         '<div><p class="panel-label">Alert</p>' + _facts_html(alert)
         + _feedback_html(alert, filter_qs, csrf_token=csrf_token)
         + _snooze_html(alert, filter_qs, csrf_token=csrf_token)
+        + _timeline_html(events or [])
         + '<details class="raw"><summary>Raw alert JSON</summary><pre>'
         + _esc(raw_pretty) + "</pre></details></div>"
     )
@@ -833,7 +927,7 @@ def _fp_trend_svg(trend):
     )
 
 
-def render_metrics(summary, daily, noisy, trend, techniques, username=None):
+def render_metrics(summary, daily, noisy, trend, techniques, username=None, is_admin=False):
     chips = [
         f'<span class="chip"><span class="n">{summary["total"]}</span> alerts all-time</span>',
         f'<span class="chip escalate"><span class="n">{summary["escalate_n"]}</span> escalated</span>',
@@ -924,7 +1018,7 @@ def render_metrics(summary, daily, noisy, trend, techniques, username=None):
     body = (
         _masthead(
             '<a class="back" href="/">&larr; queue</a> <a class="back" href="/cases">Cases</a>',
-            username=username,
+            username=username, is_admin=is_admin,
         )
         + '<div class="toolbar"><div class="chips">' + "".join(chips) + "</div></div>"
         + volume + fp_chart + noisy_html + attack_html
@@ -937,6 +1031,123 @@ _INPUT_STYLE = (
     'font-family:var(--mono);font-size:14px;background:var(--slate-850);'
     'border:1px solid var(--line);border-radius:8px;color:var(--text)"'
 )
+
+_INLINE_INPUT_STYLE = (
+    'style="padding:7px 10px;font-family:var(--mono);font-size:12.5px;'
+    'background:var(--slate-900);border:1px solid var(--line);'
+    'border-radius:6px;color:var(--text)"'
+)
+
+_ROLES = ("admin", "analyst", "read_only")
+
+
+def _role_select(name, selected, style=""):
+    opts = "".join(
+        f'<option value="{r}"{" selected" if r == selected else ""}>{r}</option>'
+        for r in _ROLES
+    )
+    return f'<select name="{name}" {style or _INLINE_INPUT_STYLE}>{opts}</select>'
+
+
+def render_users(users, current_username, csrf_token="", error=None, notice=None):
+    csrf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
+    small_btn = 'class="btn" style="padding:7px 12px;font-size:12px"'
+
+    rows = []
+    for u in users:
+        uname = _esc(u["username"])
+        is_self = u["username"] == current_username
+        hidden_user = f'<input type="hidden" name="username" value="{uname}">'
+        role_form = (
+            f'<form method="post" action="/users/role" style="display:flex;gap:6px;align-items:center">'
+            + csrf + hidden_user + _role_select("role", u["role"])
+            + f'<button {small_btn} type="submit">Apply</button></form>'
+        )
+        reset_form = (
+            f'<form method="post" action="/users/password" style="display:flex;gap:6px;align-items:center">'
+            + csrf + hidden_user
+            + f'<input type="password" name="password" placeholder="new password" '
+              f'autocomplete="new-password" minlength="8" required {_INLINE_INPUT_STYLE}>'
+            + f'<button {small_btn} type="submit">Reset</button></form>'
+        )
+        delete_form = "" if is_self else (
+            f'<form method="post" action="/users/delete" style="display:inline" '
+            f'onsubmit="return confirm(\'Delete user {uname}? Their sessions end immediately.\')">'
+            + csrf + hidden_user
+            + f'<button {small_btn} type="submit" '
+            f'style="padding:7px 12px;font-size:12px;border-color:var(--escalate);color:#f0a4a1">Delete</button></form>'
+        )
+        rows.append(
+            f'<tr><td class="mono" data-label="User">{uname}'
+            + (' <span style="color:var(--faint);font-size:11px">(you)</span>' if is_self else "")
+            + f'</td><td data-label="Role">{role_form}</td>'
+            f'<td class="time" data-label="Created">{_fmt_time(u["created_at"])}</td>'
+            f'<td data-label="Password">{reset_form}</td>'
+            f'<td data-label="">{delete_form}</td></tr>'
+        )
+
+    table = (
+        '<div class="table-wrap" style="margin-bottom:26px"><table><thead><tr>'
+        "<th>User</th><th>Role</th><th>Created</th><th>Password</th><th></th>"
+        "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
+    )
+
+    create = (
+        '<p class="panel-label">Add a user</p>'
+        '<div class="facts" style="max-width:520px">'
+        '<form method="post" action="/users/create">'
+        + csrf
+        + f'<label style="display:block;margin-bottom:12px;font-size:13px;color:var(--muted)">'
+        f'Username<input type="text" name="username" required maxlength="64" '
+        f'autocomplete="off" {_INPUT_STYLE}></label>'
+        f'<label style="display:block;margin-bottom:12px;font-size:13px;color:var(--muted)">'
+        f'Password <span style="color:var(--faint)">(at least 8 characters)</span>'
+        f'<input type="password" name="password" required minlength="8" '
+        f'autocomplete="new-password" {_INPUT_STYLE}></label>'
+        f'<label style="display:block;margin-bottom:16px;font-size:13px;color:var(--muted)">'
+        f'Role<div style="margin-top:6px">{_role_select("role", "analyst", style=_INPUT_STYLE.replace("display:block;width:100%;margin-top:6px;", ""))}</div></label>'
+        '<button class="btn" type="submit">Create user</button>'
+        "</form></div>"
+    )
+
+    body = (
+        _masthead('<a class="back" href="/">&larr; queue</a>', username=current_username, is_admin=True)
+        + _banner(error, notice)
+        + '<p class="panel-label">Users &mdash; roles apply immediately; password resets sign that user out everywhere</p>'
+        + table + create
+    )
+    return page("sift — users", body)
+
+
+def render_account(username, role, csrf_token="", error=None, notice=None):
+    csrf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
+    body = (
+        _masthead('<a class="back" href="/">&larr; queue</a>', username=username, is_admin=(role == "admin"))
+        + _banner(error, notice)
+        + '<p class="panel-label">Your account</p>'
+        + '<div class="facts" style="max-width:520px;margin-bottom:26px"><dl>'
+        f"<dt>Username</dt><dd>{_esc(username)}</dd>"
+        f"<dt>Role</dt><dd>{_esc(role)}</dd>"
+        "</dl></div>"
+        '<p class="panel-label">Change password</p>'
+        '<div class="facts" style="max-width:520px">'
+        '<form method="post" action="/account/password">'
+        + csrf
+        + f'<label style="display:block;margin-bottom:12px;font-size:13px;color:var(--muted)">'
+        f'Current password<input type="password" name="current" required '
+        f'autocomplete="current-password" {_INPUT_STYLE}></label>'
+        f'<label style="display:block;margin-bottom:12px;font-size:13px;color:var(--muted)">'
+        f'New password <span style="color:var(--faint)">(at least 8 characters)</span>'
+        f'<input type="password" name="new" required minlength="8" '
+        f'autocomplete="new-password" {_INPUT_STYLE}></label>'
+        f'<label style="display:block;margin-bottom:16px;font-size:13px;color:var(--muted)">'
+        f'Confirm new password<input type="password" name="confirm" required minlength="8" '
+        f'autocomplete="new-password" {_INPUT_STYLE}></label>'
+        '<button class="btn" type="submit">Change password</button>'
+        '<div class="hint" style="margin:12px 0 0">Changing your password signs you out everywhere.</div>'
+        "</form></div>"
+    )
+    return page("sift — account", body)
 
 
 def render_login(error=None, no_users=False):

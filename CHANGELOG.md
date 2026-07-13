@@ -4,6 +4,43 @@ All notable changes to sift are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow
 [semantic versioning](https://semver.org/).
 
+## [1.9.0] — 2026-07-12
+
+### Added
+- **Detection-effectiveness eval harness** (`python cli.py eval <file.jsonl>`).
+  Scores a labeled dataset with the real engine against a scratch database
+  and reports precision/recall/F1 at both operating points (ESCALATE-only and
+  ESCALATE+REVIEW), plus the stat that matters most for an auto-closing tool:
+  silent misses — malicious alerts that landed in JUNK. Source format is
+  auto-detected per line; alerts are inserted in file order so stream-aware
+  signals behave as they would live. Starter dataset in
+  `eval/labeled_sample.jsonl`; `--json` for CI use.
+
+### Fixed
+- `reset-demo` now initialises the database on a fresh install, and routes
+  each sample through source auto-detection — previously every non-Wazuh
+  sample was silently misparsed by the wazuh normalizer (which accepts any
+  dict) because samples were tried against normalizers in a fixed order.
+
+## [1.8.0] — 2026-07-12
+
+### Added
+- **OCSF ingest** (`POST /webhook/ocsf`) for Open Cybersecurity Schema
+  Framework events (e.g. Detection Findings): severity_id 0-6 scaled onto
+  sift's 0-15 range, src_endpoint/actor/device extraction with evidence
+  fallbacks, and native MITRE ATT&CK technique IDs read directly from
+  `finding_info.attacks`. `cli.py send` auto-detects the format.
+- **In-app user management.** `/users` (admins): create accounts, change
+  roles, reset passwords, delete users — with guard rails (the last admin
+  can't be demoted or deleted; you can't delete yourself; password resets end
+  that user's sessions; role changes apply to live sessions immediately).
+  `/account` (everyone): change your own password. All actions audited.
+- **Audit timeline on the alert page** — every event in the alert's life
+  (received, scored, analyst decisions, snoozes, notifications sent/failed)
+  rendered from the existing audit log.
+- **Dashboard pagination** (50 per page) preserving active filters.
+- Inline SVG favicon; navigation links for Users/Account in the masthead.
+
 ## [1.7.0] — 2026-07-12
 
 ### Added
