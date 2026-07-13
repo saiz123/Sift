@@ -28,6 +28,8 @@ def _guess_endpoint(raw):
         return "/webhook/crowdstrike"
     if "name" in raw and "columns" in raw:
         return "/webhook/osquery"
+    if "class_uid" in raw and "severity_id" in raw:
+        return "/webhook/ocsf"
     if "schemaVersion" in raw and "type" in raw and "severity" in raw:
         return "/webhook/guardduty"
     if "vendorInformation" in raw or "azureTenantId" in raw:
@@ -131,6 +133,8 @@ def cmd_reset_demo(args):
         print("  aborted.")
         return
 
+    db.init_db()  # a fresh install has no tables to clear yet
+
     import sqlite3, contextlib
     with contextlib.closing(sqlite3.connect(config.DB_PATH)) as conn:
         conn.execute("DELETE FROM alerts")
@@ -148,36 +152,74 @@ def cmd_reset_demo(args):
         print("  no sample_alerts/*.json found — done.")
         return
 
-    # Import and insert directly (no running server needed)
-    from sift.core.normalize import (
-        normalize_crowdstrike, normalize_elastic, normalize_generic,
-        normalize_guardduty, normalize_m365, normalize_osquery,
-        normalize_suricata, normalize_wazuh,
-    )
+    # Insert directly (no running server needed), routing each sample through
+    # the same source detection `send` uses — trying normalizers in a fixed
+    # order would misparse, since the wazuh normalizer accepts any dict.
     from sift.core.scorer import score_alert
-
-    normalizers = [
-        normalize_wazuh, normalize_suricata, normalize_elastic,
-        normalize_guardduty, normalize_m365, normalize_crowdstrike,
-        normalize_osquery, normalize_generic,
-    ]
+    from sift.handlers.webhooks import WEBHOOK_NORMALIZERS
 
     loaded = 0
     for fpath in files:
         with open(fpath, encoding="utf-8") as fh:
             raw = json.load(fh)
-        for fn in normalizers:
-            try:
-                alert = fn(raw)
-                if alert is not None:
-                    score, verdict, receipt = score_alert(alert)
-                    db.insert_alert(alert, score, verdict, receipt)
-                    loaded += 1
-                    break
-            except Exception:
-                continue
+        normalize_fn = WEBHOOK_NORMALIZERS[_guess_endpoint(raw)]
+        try:
+            alert = normalize_fn(raw)
+        except Exception:
+            alert = None
+        if alert is not None:
+            score, verdict, receipt = score_alert(alert)
+            db.insert_alert(alert, score, verdict, receipt)
+            loaded += 1
 
     print(f"  loaded {loaded}/{len(files)} sample alerts — visit http://127.0.0.1:{config.PORT}/")
+
+
+def cmd_eval(args):
+    import tempfile
+    import config as cfg
+
+    # Score against a scratch database — evaluation must neither touch nor be
+    # influenced by the real one.
+    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    tmp.close()
+    cfg.DB_PATH = tmp.name
+
+    from sift.storage import db
+    from sift.core import evaluate as ev
+    from sift.core.scorer import score_alert
+    from sift.handlers.webhooks import WEBHOOK_NORMALIZERS
+    db.init_db()
+
+    rows = []
+    with open(args.file, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            rows.append(json.loads(line))
+
+    def normalize(raw):
+        return WEBHOOK_NORMALIZERS[_guess_endpoint(raw)](raw)
+
+    try:
+        report = ev.evaluate(rows, normalize, score_alert, db.insert_alert)
+    except ValueError as exc:
+        print(f"  error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    finally:
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                os.unlink(tmp.name + suffix)
+            except OSError:
+                pass
+
+    if args.json:
+        report = dict(report)
+        report.pop("results", None) if args.summary_only else None
+        print(json.dumps(report, indent=2))
+    else:
+        print(ev.format_report(report))
 
 
 def main():
@@ -208,6 +250,12 @@ def main():
 
     sub.add_parser("reset-demo", help="clear DB and reload sample_alerts/")
 
+    p_eval = sub.add_parser("eval", help="score a labeled dataset, report precision/recall")
+    p_eval.add_argument("file", help="JSON-lines file: {\"raw\": {...}, \"label\": \"malicious\"|\"benign\"}")
+    p_eval.add_argument("--json", action="store_true", help="machine-readable report")
+    p_eval.add_argument("--summary-only", action="store_true",
+                        help="with --json, omit the per-alert results array")
+
     args = parser.parse_args()
     {
         "serve": cmd_serve,
@@ -216,6 +264,7 @@ def main():
         "init-user": cmd_init_user,
         "export": cmd_export,
         "reset-demo": cmd_reset_demo,
+        "eval": cmd_eval,
     }[args.command](args)
 
 
