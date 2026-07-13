@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sift-triage"
-version = "1.7.0"
+version = "1.9.0"
 description = "Transparent, self-hosted alert triage that explains every decision and learns from your analysts."
 readme = "README.md"
 requires-python = ">=3.10"

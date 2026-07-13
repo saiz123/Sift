@@ -101,6 +101,15 @@ Roles:
 
 Sessions are stored in the database with a 24-hour TTL (`SIFT_SESSION_HOURS`). CSRF tokens are injected into every POST form automatically. Passwords are hashed with PBKDF2-HMAC-SHA256 (260,000 iterations).
 
+### Managing users
+
+After the first admin exists, everything else happens in the UI:
+
+- **`/users`** (admins) — create accounts, change roles, reset passwords, delete users. Role changes apply to live sessions immediately; a password reset signs that user out everywhere. The last admin can't be demoted or deleted, and you can't delete yourself.
+- **`/account`** (everyone) — change your own password; requires the current one and ends all your sessions.
+
+Every action lands in the audit log (`user_created`, `user_role_changed`, `user_password_reset`, `user_deleted`).
+
 ---
 
 ## CLI reference
@@ -112,6 +121,7 @@ python cli.py init-db            initialise or migrate the database
 python cli.py init-user          create a user account (interactive)
 python cli.py export             dump all alerts as JSON lines to stdout
 python cli.py reset-demo         clear the DB and reload sample_alerts/
+python cli.py eval <file.jsonl>  score a labeled dataset, report precision/recall
 ```
 
 `send` auto-detects the source type from the JSON shape, so every sample alert works with the same command. Pass `--endpoint /webhook/wazuh` to override.
@@ -191,6 +201,21 @@ Every alert is tagged with ATT&CK technique IDs, shown as clickable chips on the
 
 `/metrics` answers "is sift actually helping?" with data it already has: alert volume per day stacked by verdict, the false-alarm rate of analyst decisions over time, the noisiest rules ranked by confirmed FP rate — including the exact Wilson penalty each carries right now — and the most-seen ATT&CK techniques. Everything renders as inline SVG from the SQLite database; there is no chart library, no CDN, and it works air-gapped like everything else.
 
+### Measuring effectiveness
+
+`python cli.py eval <file.jsonl>` scores a labeled dataset with the real engine — against a scratch database, so your production data is neither touched nor leaked into the result — and reports precision/recall/F1 at sift's two natural operating points:
+
+```
+  operating point        precision   recall      f1
+  ESCALATE only             100.0%    50.0%   66.7%    (tp 3  fp 0  fn 3  tn 6)
+  ESCALATE + REVIEW          83.3%    83.3%   83.3%    (tp 5  fp 1  fn 1  tn 5)
+
+  SILENT MISSES — malicious alerts auto-closed as JUNK: 1
+    line 12: [wazuh] 5402 — Successful sudo to root (score 16)
+```
+
+The number that matters most for an auto-closing tool gets its own section: **silent misses**, malicious alerts that landed in JUNK. Each line of the dataset is `{"raw": {...as the source sends it...}, "label": "malicious"|"benign"}` — source format is auto-detected, and alerts are inserted in file order so the stream-aware signals (duplicate flood, velocity, drift) behave as they would live. A 12-alert starter dataset ships in [`eval/labeled_sample.jsonl`](eval/labeled_sample.jsonl); the real value comes from labeling a slice of your own alert history. `--json` emits the full report for CI or dashboards.
+
 ### Cases
 
 Related alerts pile up fast — the same compromised account tripping three rules, or one host generating a dozen near-identical detections. `/cases` groups alerts that share a source user, source IP, or target within `CASE_WINDOW_HOURS`, once at least `CASE_MIN_ALERTS` share that value. The case rolls up to the highest verdict among its members; its page has the same bulk-feedback controls as the dashboard.
@@ -208,6 +233,7 @@ Related alerts pile up fast — the same compromised account tripping three rule
 | `POST /webhook/m365` | Microsoft Graph Security API alert — Defender for Endpoint, Identity, Cloud Apps, or Sentinel |
 | `POST /webhook/crowdstrike` | CrowdStrike Falcon `DetectionSummaryEvent` from the Event Streams API or a webhook |
 | `POST /webhook/osquery` | osquery differential result — from Fleet or the osquery logger |
+| `POST /webhook/ocsf` | OCSF (Open Cybersecurity Schema Framework) event — e.g. a Detection Finding from any OCSF-speaking producer; native `finding_info.attacks` MITRE data is used directly |
 | `POST /webhook/generic` | Any JSON — map fields to sift's schema via `GENERIC_FIELD_MAP` in `config.py`, no Python required |
 
 Every source's severity is normalised onto sift's 0–15 scale, so all thresholds and signals work identically regardless of origin. The receipt's first line always explains the mapping, e.g. *"Suricata severity 1 (1=highest) → level 15 of 15"*.
@@ -222,6 +248,7 @@ python cli.py send sample_alerts/guardduty_finding.json
 python cli.py send sample_alerts/m365_alert.json
 python cli.py send sample_alerts/crowdstrike_detection.json
 python cli.py send sample_alerts/osquery_result.json
+python cli.py send sample_alerts/ocsf_finding.json
 python cli.py send sample_alerts/generic_alert.json
 ```
 
@@ -444,18 +471,20 @@ sift/
     checks.py              individual signals — each returns one receipt line or nothing
     scorer.py              gather context, run checks, sum to score + verdict
     attack.py              MITRE ATT&CK technique tagging (native IDs + keyword fallback)
+    evaluate.py            detection-effectiveness evaluation (cli.py eval)
     enrich.py              AbuseIPDB / VirusTotal lookups + free bulk IP threat feeds
 
   storage/
     db.py                  SQLite: alerts, rule stats, enrichment cache, users, sessions
 
   ui/
-    views.py               dashboard, alert detail, cases, metrics, login page
+    views.py               dashboard, alert detail, cases, metrics, users, login page
 
   handlers/
     dashboard.py           GET /  /alert/<id>  /cases  /case/<dim>/<val>  /metrics
     webhooks.py            POST /webhook/<source>
     feedback.py            POST /feedback  /snooze  /unsnooze  /bulk-feedback  /login  /logout
+    users.py               GET/POST /users*  /account*  — admin + self-service accounts
 
 tests/
   test_normalize_wazuh.py     17 normalizer tests
@@ -466,9 +495,13 @@ tests/
   test_webhook_ingest.py      12 end-to-end HTTP round-trip tests
   test_attack_metrics.py      16 ATT&CK tagging + metrics query tests
   test_plugins.py             12 plugin loader / isolation tests
+  test_normalize_ocsf.py      11 OCSF normalizer tests
+  test_users.py               11 user-management HTTP round-trip tests
+  test_evaluate.py             8 eval-harness tests
 
 plugins/                   drop .py plugin files here (see plugins/README.md)
 examples/plugins/          working example plugins: signal, normalizer, action
+eval/                      labeled starter dataset for cli.py eval
 sample_alerts/             one JSON file per source, covers JUNK / REVIEW / ESCALATE
 docs/
   screenshots/             SVG UI mockups (regenerate with python docs/make_screenshots.py)
@@ -484,7 +517,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-135 tests, zero external dependencies, runs in under 3 seconds. The CI matrix covers Python 3.10, 3.11, and 3.12.
+165 tests, zero external dependencies, runs in under 10 seconds. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 
@@ -530,8 +563,9 @@ Every milestone is held to the same bar: **no AI model, no third-party API requi
 | v1.5 | Metrics dashboard (alert volume over time, top noisy rules, FP rate trends) | ✅ Shipped |
 | v1.6 | MITRE ATT&CK technique tagging, Sustainable Use License, pip packaging | ✅ Shipped |
 | v1.7 | Plugin architecture: signal / normalizer / outbound-action interfaces for community extensions | ✅ Shipped |
-| v1.8 | OCSF (Open Cybersecurity Schema Framework) ingest | Planned |
-| v1.9 | Detection-effectiveness eval harness — published precision/recall on labeled datasets | Planned |
+| v1.8 | OCSF ingest, in-app user management, audit timeline, pagination | ✅ Shipped |
+| v1.9 | Detection-effectiveness eval harness — precision/recall on labeled datasets | ✅ Shipped |
+| v2.0 | Pluggable storage: Postgres production backend (SQLite stays the zero-config default) | Planned |
 
 Contributions welcome — the codebase is small on purpose so a new signal or a new source is an afternoon, not a project.
 

@@ -7,8 +7,8 @@ IPs, usernames, file hashes. We take reports about sift itself seriously.
 
 | Version | Supported |
 |---------|-----------|
-| 1.7.x   | ✅ |
-| < 1.7   | ❌ — please upgrade |
+| 1.9.x   | ✅ |
+| < 1.9   | ❌ — please upgrade |
 
 ## Reporting a vulnerability
 
