@@ -4,6 +4,76 @@ All notable changes to sift are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow
 [semantic versioning](https://semver.org/).
 
+## [1.10.0] — 2026-07-19
+
+### Added
+- **Alert assignment & ownership.** Claim/unclaim on the alert page, one-click
+  "Claim all" on a case, owner tags on dashboard rows, **mine / unassigned**
+  dashboard chips, and a personal `/me` queue (open claimed alerts, oldest
+  first). Ownership is soft — takeovers are allowed and audited with both
+  owners. Deciding an unassigned alert claims it retroactively
+  (`SIFT_AUTO_ASSIGN_ON_VERDICT`, on by default).
+- **Capability-based permissions.** Roles are now named bundles of
+  capabilities (`view`, `triage`, `bulk`, `snooze`, `assign`, `manage_users`,
+  `view_audit`) resolved per request from `ROLE_CAPS`, with per-user
+  `extra_caps` / `denied_caps` overrides — "an analyst who can't bulk-decide"
+  is a data change, not a code change. Denied requests are audited as
+  `access_denied`.
+- **Visibility scopes.** Optional per-user scope rows (`source` / `target` /
+  `rule`, case-insensitive substring, OR across rows) restrict which alerts a
+  user sees — dashboard, cases, `/me`, and direct alert fetches. A user with
+  no rows sees everything. Verdicts on out-of-scope alerts are refused before
+  any rule stat moves, so a scoped analyst can't influence learning they
+  can't see. Managed on `/users`.
+- **Per-analyst trust in the learning loop.** A different analyst reversing a
+  verdict is an overturn against the original decider; each analyst's
+  contribution to a rule's false-positive tally is weighted by the Wilson
+  lower bound of their non-overturned rate (dampen-only: capped at 1.0,
+  floored at `SIFT_ANALYST_TRUST_FLOOR`, neutral until
+  `SIFT_ANALYST_TRUST_MIN_DECISIONS` decisions). Track record and current
+  weights are shown on `/users`; each analyst sees their own number on `/me`.
+  Disable with `SIFT_ANALYST_TRUST=0` for exact pre-1.10 tallies.
+- **Admin `/audit` page.** Every event — sign-ins, verdicts, admin actions,
+  access denials — newest first with actor/action filters and pagination.
+  Retention knob `SIFT_AUDIT_RETENTION_DAYS` (default 365, 0 = keep forever)
+  purges old events at server startup.
+- **Account deactivation.** Retire accounts by deactivating them
+  (sessions end immediately, sign-in refused, audit history keeps its
+  author); reactivate any time. Hard delete is now only offered on
+  already-deactivated accounts.
+- **Per-account login lockout.** After 5 consecutive failures
+  (`SIFT_LOCKOUT_THRESHOLD`) the account locks with exponential backoff (60s
+  doubling, capped at `SIFT_LOCKOUT_MAX_S`, default 15 min). The response is
+  the same generic error as a bad password — no username or lock-state
+  oracle. Complements the existing per-IP rate limiter.
+- **Session idle timeout** (`SIFT_SESSION_IDLE_HOURS`, default 4, 0
+  disables) alongside the absolute `SIFT_SESSION_HOURS` cap.
+- **`python cli.py reset-password <user>`** — resets the password, ends the
+  user's sessions, clears any lockout; `--activate` also reactivates a
+  deactivated account. The recovery path for a locked-out admin.
+- **Trusted-reverse-proxy header auth (off by default).** For SSO setups:
+  `SIFT_TRUSTED_PROXY_HEADER` names an identity header that is honored only
+  when the direct client IP is inside `SIFT_TRUSTED_PROXY_IPS` (CIDRs) — the
+  IP pin is the security model. `SIFT_PROXY_AUTO_CREATE=1` auto-provisions
+  unknown identities as read_only. See the README threat-model notes before
+  enabling.
+
+### Changed
+- **Password hashes upgraded to 600,000 PBKDF2 iterations** (OWASP
+  recommendation), stored self-describing
+  (`pbkdf2_sha256$iterations$salt$hash`) so future cost changes need no
+  migration. Existing 260k hashes keep working and are upgraded transparently
+  on each user's next successful login. Tunable via `SIFT_PBKDF2_ITERATIONS`.
+- **Session tokens are now stored hashed** (sha256) — a database read no
+  longer yields usable sessions. Existing sessions are invalidated once at
+  upgrade; everyone signs in again.
+- Rule-stat tallies are now trust-weighted REALs; displays round to one
+  decimal. With analyst trust disabled the numbers are the same integers as
+  before.
+- No web `/setup` gate was added for first-run (considered, rejected): the
+  no-users state already refuses all authenticated routes and points at
+  `python cli.py init-user`, and the operator has shell access by definition.
+
 ## [1.9.0] — 2026-07-12
 
 ### Added

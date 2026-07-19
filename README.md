@@ -95,24 +95,63 @@ python cli.py init-user
 python cli.py init-user --role analyst
 ```
 
-Roles:
+Roles are named bundles of *capabilities* (`view`, `triage`, `bulk`, `snooze`, `assign`, `manage_users`, `view_audit`):
 
 | Role | What they can do |
 |------|-----------------|
-| `admin` | Full access — feedback, snooze, bulk actions, user management |
-| `analyst` | Full access to all triage operations |
-| `read_only` | Dashboard and alert views only; POST routes return 403 |
+| `admin` | Everything — triage, assignment, user management, the `/audit` page |
+| `analyst` | All triage operations plus claiming/assigning alerts |
+| `read_only` | Dashboard and alert views only; write routes return 403 (and are audited) |
 
-Sessions are stored in the database with a 24-hour TTL (`SIFT_SESSION_HOURS`). CSRF tokens are injected into every POST form automatically. Passwords are hashed with PBKDF2-HMAC-SHA256 (260,000 iterations).
+Per-user overrides (`extra_caps` / `denied_caps` on the users row) can grant or remove individual capabilities without inventing a new role — "an analyst who can't bulk-decide" is a data change.
+
+Sessions are stored in the database **hashed** (a DB read yields no usable sessions), with a 24-hour absolute TTL (`SIFT_SESSION_HOURS`) and a 4-hour idle timeout (`SIFT_SESSION_IDLE_HOURS`, 0 disables). CSRF tokens are injected into every POST form automatically. Passwords are hashed with PBKDF2-HMAC-SHA256 at 600,000 iterations (`SIFT_PBKDF2_ITERATIONS`), stored self-describing so older hashes upgrade transparently on the next login. Five consecutive failures lock the account with exponential backoff (per-account, on top of the per-IP rate limit), and the login response never reveals whether a username exists or is locked.
 
 ### Managing users
 
 After the first admin exists, everything else happens in the UI:
 
-- **`/users`** (admins) — create accounts, change roles, reset passwords, delete users. Role changes apply to live sessions immediately; a password reset signs that user out everywhere. The last admin can't be demoted or deleted, and you can't delete yourself.
+- **`/users`** (admins) — create accounts, change roles, reset passwords, deactivate/reactivate accounts, and manage visibility scopes. Role changes apply to live sessions immediately; a password reset signs that user out everywhere. The last *active* admin can't be demoted or deactivated, and you can't deactivate yourself.
 - **`/account`** (everyone) — change your own password; requires the current one and ends all your sessions.
+- **`/audit`** (admins) — the full audit trail: sign-ins, verdicts, admin actions, access denials, with actor/action filters and pagination. `SIFT_AUDIT_RETENTION_DAYS` (default 365) purges older events at startup.
 
-Every action lands in the audit log (`user_created`, `user_role_changed`, `user_password_reset`, `user_deleted`).
+Retire accounts by **deactivating** them, not deleting: sessions end immediately, sign-in is refused, and audit history keeps its author. Hard delete is only offered on already-deactivated accounts. A locked-out admin recovers with `python cli.py reset-password <user> [--activate]`.
+
+### Working as a team
+
+- **Claim an alert** from its detail page (or **Claim all** on a case) so colleagues see who's on it. Ownership is soft: anyone with the `assign` capability can take over, and every takeover is audited with both names. Deciding an unassigned alert claims it retroactively (`SIFT_AUTO_ASSIGN_ON_VERDICT`).
+- **`/me`** is your personal queue — open alerts assigned to you, oldest first — linked from the masthead with a live count. Dashboard chips filter by **mine / unassigned**.
+- **Visibility scopes** (optional, per user): admins can restrict a user to alerts matching `source` / `target` / `rule` substrings (OR across rows; no rows = sees everything). Scoped users can't view *or decide* out-of-scope alerts, so they can't move the learning loop for rules they can't see.
+- **Analyst trust**: when one analyst's verdict is reversed by a colleague, that's an overturn against the original decider. Each analyst's contribution to a rule's false-alarm tally is weighted by the Wilson lower bound of their non-overturned rate — dampen-only (never above 1.0, floored at `SIFT_ANALYST_TRUST_FLOOR`, neutral until `SIFT_ANALYST_TRUST_MIN_DECISIONS` decisions). Weights are visible on `/users`, and every analyst sees their own number on `/me`. `SIFT_ANALYST_TRUST=0` turns it off.
+
+### Reverse-proxy authentication (SSO escape hatch)
+
+For teams that already front internal tools with an authenticating proxy (Authelia, Authentik, oauth2-proxy, nginx), sift can trust an identity header instead of its own login — **off by default**:
+
+```bash
+SIFT_TRUSTED_PROXY_HEADER=X-Remote-User \
+SIFT_TRUSTED_PROXY_IPS=127.0.0.1/32 \
+python cli.py serve
+```
+
+The header is honored **only** when the direct client IP of the request is inside `SIFT_TRUSTED_PROXY_IPS` — that IP pin is the entire security model. Threat model, read before enabling:
+
+- Anyone who can reach sift's port *directly* from an allowlisted IP can impersonate any user by setting the header. Only enable when sift is reachable exclusively through the proxy (bind `SIFT_HOST` to localhost or a private interface).
+- The proxy MUST strip or overwrite the identity header on inbound requests.
+- `SIFT_PROXY_AUTO_CREATE=1` auto-provisions unknown header identities as `read_only` accounts (promote them on `/users`); leave it off to require pre-created accounts. Cookie login keeps working alongside.
+
+Example nginx fragment:
+
+```nginx
+location / {
+    auth_basic "sift";
+    auth_basic_user_file /etc/nginx/htpasswd;
+    proxy_set_header X-Remote-User $remote_user;
+    proxy_pass http://127.0.0.1:8000;
+}
+```
+
+Every action lands in the audit log (`user_created`, `user_role_changed`, `user_password_reset`, `user_deactivated`, `scope_added`, `access_denied`, …) and is visible on `/audit`.
 
 ---
 
@@ -123,6 +162,7 @@ python cli.py serve              start the sift server
 python cli.py send <file.json>   POST an alert file to a running sift
 python cli.py init-db            initialise or migrate the database
 python cli.py init-user          create a user account (interactive)
+python cli.py reset-password U   reset user U's password (ends sessions, clears lockout; --activate)
 python cli.py export             dump all alerts as JSON lines to stdout
 python cli.py reset-demo         clear the DB and reload sample_alerts/
 python cli.py eval <file.jsonl>  score a labeled dataset, report precision/recall
@@ -552,6 +592,7 @@ Nothing else needs to know which source an alert came from.
 - **Intentionally simple scoring.** Rule-based and fully auditable — but quality depends on good weights and an active feedback habit.
 - **JUNK closes, never deletes.** Every alert and its receipt is retained, so a wrong auto-close is always recoverable.
 - **SQLite + stdlib HTTP.** Fine for a team's volume. Not designed for a global MSSP firehose.
+- **Tenant isolation by process, not by WHERE clause.** Run one sift per team/customer — separate DB file, separate port, separate learning loop. It's a `python cli.py serve` and a directory. An MSSP-style shared multi-tenant instance is out of scope by design.
 
 ---
 
@@ -571,6 +612,7 @@ Every milestone is held to the same bar: **no AI model, no third-party API requi
 | v1.7 | Plugin architecture: signal / normalizer / outbound-action interfaces for community extensions | ✅ Shipped |
 | v1.8 | OCSF ingest, in-app user management, audit timeline, pagination | ✅ Shipped |
 | v1.9 | Detection-effectiveness eval harness — precision/recall on labeled datasets | ✅ Shipped |
+| v1.10 | Multi-user architecture: assignment & /me, capabilities, visibility scopes, analyst trust, /audit, auth hardening, proxy SSO | ✅ Shipped |
 | v2.0 | Pluggable storage: Postgres production backend (SQLite stays the zero-config default) | Planned |
 
 Contributions welcome — the codebase is small on purpose so a new signal or a new source is an afternoon, not a project.
