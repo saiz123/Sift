@@ -119,6 +119,15 @@ class TestUserManagement(unittest.TestCase):
         self.assertIn("notice", headers["Location"])
         self.assertIsNotNone(_login(self.port, "temp", "temppass123"))
 
+        # Active accounts can't be deleted directly — deactivate first.
+        status, headers, _ = self._admin_post("/users/delete", {"username": "temp"})
+        self.assertIn("error", headers["Location"])
+
+        status, headers, _ = self._admin_post("/users/deactivate", {"username": "temp"})
+        self.assertEqual(status, 303)
+        self.assertIn("notice", headers["Location"])
+        self.assertIsNone(_login(self.port, "temp", "temppass123"))
+
         status, headers, _ = self._admin_post("/users/delete", {"username": "temp"})
         self.assertEqual(status, 303)
         self.assertIn("notice", headers["Location"])

@@ -116,6 +116,12 @@ td.mono, .mono { font-family:var(--mono); }
 .pill.v-escalate { color:var(--escalate); border-color:var(--escalate); background:rgba(214,69,65,.08); }
 .pill.v-review   { color:var(--review);   border-color:var(--review);   background:rgba(217,154,43,.08); }
 .pill.v-junk     { color:var(--junk);     border-color:var(--junk);     background:rgba(127,139,152,.08); }
+.pill.muted      { color:var(--faint);    border-color:var(--line);     background:none; }
+
+/* assignment owner tag */
+.owner-tag { display:inline-block; font-family:var(--mono); font-size:10.5px;
+  color:var(--accent); border:1px solid var(--slate-700); border-radius:999px;
+  padding:1px 7px; margin-top:3px; white-space:nowrap; }
 
 .empty { padding:60px 24px; text-align:center; color:var(--muted); }
 .empty code { font-family:var(--mono); color:var(--accent);
@@ -270,7 +276,7 @@ def _qs(**params):
     return "/?" + urllib.parse.urlencode(pairs) if pairs else "/"
 
 
-def _filter_qs(verdict, q, snoozed, age):
+def _filter_qs(verdict, q, snoozed, age, assigned=None):
     """The current queue filter as a bare query string, for alert detail links."""
     pairs = []
     if verdict:
@@ -281,6 +287,8 @@ def _filter_qs(verdict, q, snoozed, age):
         pairs.append(("snoozed", "1"))
     if age:
         pairs.append(("age", str(age)))
+    if assigned:
+        pairs.append(("assigned", assigned))
     return urllib.parse.urlencode(pairs)
 
 
@@ -303,11 +311,15 @@ def page(title, body):
     )
 
 
-def _masthead(nav_links="", username=None, is_admin=False):
+def _masthead(nav_links="", username=None, is_admin=False, my_open_n=None):
     parts = []
     if nav_links:
         parts.append(nav_links)
+    if username:
+        label = "My queue" + (f" ({my_open_n})" if my_open_n else "")
+        parts.append(f'<a class="back" href="/me">{label}</a>')
     if is_admin:
+        parts.append('<a class="back" href="/audit">Audit</a>')
         parts.append('<a class="back" href="/users">Users</a>')
     if username:
         parts.append(f'<a class="back" href="/account">{_esc(username)}</a>')
@@ -352,6 +364,8 @@ AGE_OPTIONS = [
 def _alert_row_html(a, href):
     vc = VERDICT_CLASS.get(a["verdict"], "")
     desc = _esc(a["rule_desc"] or "")
+    owner = (f'<div><span class="owner-tag">@{_esc(a["assigned_to"])}</span></div>'
+             if a.get("assigned_to") else "")
     return (
         f'<tr class="{vc}" data-href="{href}" onclick="location.href=\'{href}\'" style="cursor:pointer">'
         f'<td class="check" onclick="event.stopPropagation()">'
@@ -363,12 +377,12 @@ def _alert_row_html(a, href):
         f'<td class="mono" data-label="Target">{_esc(a["target"] or "—")}</td>'
         f'<td class="mono" data-label="Source IP">{_esc(a["src_ip"] or "—")}</td>'
         f'<td class="num {vc}" data-label="Score">{a["score"]}</td>'
-        f'<td data-label="Verdict"><span class="pill {vc}">{_esc(a["verdict"])}</span></td>'
+        f'<td data-label="Verdict"><span class="pill {vc}">{_esc(a["verdict"])}</span>{owner}</td>'
         f"</tr>"
     )
 
 
-def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=None, snoozed_n=0, username=None, csrf_token="", is_admin=False, page_n=1, has_next=False):
+def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=None, snoozed_n=0, username=None, csrf_token="", is_admin=False, page_n=1, has_next=False, assigned=None, my_open_n=0):
     chips = []
     chip_defs = [
         (None, "all", sum(counts.values()), ""),
@@ -378,7 +392,7 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
     ]
     for value, label, n, cls in chip_defs:
         href = _qs(verdict=value)
-        active = " active" if (not snoozed and active_filter == value) else ""
+        active = " active" if (not snoozed and not assigned and active_filter == value) else ""
         chips.append(
             f'<a class="chip {cls}{active}" href="{href}">'
             f'<span class="n">{n}</span> {label}</a>'
@@ -387,14 +401,26 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
         f'<a class="chip snoozed{" active" if snoozed else ""}" href="{_qs(snoozed="1")}">'
         f'<span class="n">{snoozed_n}</span> snoozed</a>'
     )
+    if username:
+        chips.append(
+            f'<a class="chip{" active" if assigned == "me" else ""}" href="{_qs(assigned="me")}">'
+            f'<span class="n">{my_open_n}</span> mine</a>'
+        )
+        chips.append(
+            f'<a class="chip{" active" if assigned == "none" else ""}" href="{_qs(assigned="none")}">'
+            f'unassigned</a>'
+        )
 
     age_str = str(age) if age else ""
-    clear_href = _qs(verdict=active_filter, snoozed="1" if snoozed else None)
+    clear_href = _qs(verdict=active_filter, snoozed="1" if snoozed else None,
+                     assigned=assigned)
     hidden = ""
     if active_filter:
         hidden += f'<input type="hidden" name="verdict" value="{_esc(active_filter)}">'
     if snoozed:
         hidden += '<input type="hidden" name="snoozed" value="1">'
+    if assigned:
+        hidden += f'<input type="hidden" name="assigned" value="{_esc(assigned)}">'
     age_select = "<select name=\"age\">" + "".join(
         f'<option value="{v}"{" selected" if v == age_str else ""}>{_esc(label)}</option>'
         for v, label in AGE_OPTIONS
@@ -410,7 +436,7 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
         + "</form>"
     )
 
-    filter_qs = _filter_qs(active_filter, q, snoozed, age)
+    filter_qs = _filter_qs(active_filter, q, snoozed, age, assigned)
     detail_suffix = f"?{filter_qs}" if filter_qs else ""
 
     if alerts:
@@ -427,6 +453,8 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
             bulk_hidden += '<input type="hidden" name="snoozed" value="1">'
         if age:
             bulk_hidden += f'<input type="hidden" name="age" value="{_esc(age)}">'
+        if assigned:
+            bulk_hidden += f'<input type="hidden" name="assigned" value="{_esc(assigned)}">'
         csrf_input = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
         table = (
             '<form class="bulk-form" method="post" action="/bulk-feedback">'
@@ -491,7 +519,7 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
     if page_n > 1 or has_next:
         def _page_href(n):
             return _qs(verdict=active_filter, q=q, snoozed="1" if snoozed else None,
-                       age=age, page=n if n > 1 else None)
+                       age=age, assigned=assigned, page=n if n > 1 else None)
         links = []
         if page_n > 1:
             links.append(f'<a class="back" href="{_page_href(page_n - 1)}">&larr; newer</a>')
@@ -505,7 +533,7 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
     hint = '<div class="hint">j/k or &uarr;/&darr; select &middot; enter open &middot; / search</div>' if alerts else ""
     body = _masthead(
         '<a class="back" href="/cases">Cases</a> <a class="back" href="/metrics">Metrics</a>',
-        username=username, is_admin=is_admin,
+        username=username, is_admin=is_admin, my_open_n=my_open_n,
     ) + toolbar + hint + table + pager
     return page("sift — triage queue", body)
 
@@ -555,11 +583,18 @@ def render_cases(cases, username=None, is_admin=False):
     return page("sift — cases", body)
 
 
-def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin=False):
+def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin=False, can_assign=False):
     rollup = min((a["verdict"] for a in alerts), key=lambda v: _VERDICT_RANK.get(v, 2)) if alerts else "JUNK"
     vc = VERDICT_CLASS.get(rollup, "")
     label = DIMENSION_LABEL.get(dimension, dimension)
     case_path = f"{dimension}/{urllib.parse.quote(str(value), safe='')}"
+    claim_all = ""
+    if can_assign and username:
+        claim_all = (
+            f'<form method="post" action="/case/{case_path}/claim" style="display:inline;margin-left:12px">'
+            f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
+            '<button class="btn" type="submit">Claim all</button></form>'
+        )
 
     rows = [_alert_row_html(a, f"/alert/{a['id']}") for a in alerts]
     table = (
@@ -588,7 +623,8 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
         f'<div style="margin-bottom:18px;font-size:14px">'
         f'<span class="mono">{_esc(value)}</span> '
         f'<span class="pill {vc}">{_esc(rollup)}</span>'
-        f'<div class="hint" style="margin:6px 0 0">{len(alerts)} alert(s) sharing this {_esc(label)} '
+        + claim_all
+        + f'<div class="hint" style="margin:6px 0 0">{len(alerts)} alert(s) sharing this {_esc(label)} '
         f'in the last {config.CASE_WINDOW_HOURS}h</div>'
         "</div>"
     )
@@ -753,6 +789,44 @@ def _snooze_html(alert, filter_qs="", csrf_token=""):
     )
 
 
+def _assign_html(alert, filter_qs="", csrf_token="", username=None, can_assign=False):
+    """Claim / unclaim controls with the current owner, next to the feedback
+    form. Ownership is soft — anyone with the assign capability can take
+    over, and every takeover is audited."""
+    owner = alert.get("assigned_to")
+    aid = alert["id"]
+    csrf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
+    hidden = f'<input type="hidden" name="from" value="{_esc(filter_qs)}">' if filter_qs else ""
+    if owner:
+        since = _fmt_time(alert.get("assigned_at")) if alert.get("assigned_at") else ""
+        status = (f'Assigned to <span class="who">@{_esc(owner)}</span>'
+                  + (f" &middot; {_esc(since)}" if since else ""))
+        buttons = ""
+        if can_assign:
+            buttons = (
+                f'<form method="post" action="/alert/{aid}/unclaim" style="display:inline">'
+                + csrf + hidden + '<button class="btn" type="submit">Unclaim</button></form>'
+            )
+            if owner != username:
+                buttons += (
+                    f'<form method="post" action="/alert/{aid}/claim" style="display:inline;margin-left:8px">'
+                    + csrf + hidden + '<button class="btn" type="submit">Take over</button></form>'
+                )
+        return (
+            '<div class="snooze"><p class="panel-label">Assignment</p>'
+            f'<div class="decided" style="margin-bottom:12px">{status}</div>{buttons}</div>'
+        )
+    if not can_assign:
+        return ""
+    return (
+        '<div class="snooze"><p class="panel-label">Assignment</p>'
+        f'<form method="post" action="/alert/{aid}/claim">'
+        + csrf + hidden
+        + '<button class="btn" type="submit">Claim</button>'
+        "</form></div>"
+    )
+
+
 # Friendly labels for the audit timeline. Anything unlisted renders as its
 # raw event_type, so new event kinds appear without a views change.
 _EVENT_LABELS = {
@@ -760,10 +834,32 @@ _EVENT_LABELS = {
     "alert_scored": "Scored",
     "feedback_true_positive": "Confirmed real threat",
     "feedback_false_positive": "Marked false alarm",
+    "verdict_overturned": "Verdict overturned",
     "snoozed": "Snoozed",
     "unsnoozed": "Woken from snooze",
+    "claimed": "Claimed",
+    "unclaimed": "Unclaimed",
+    "reassigned": "Reassigned",
+    "case_claimed": "Case claimed",
     "notification_sent": "Notification sent",
     "notification_failed": "Notification failed",
+    "login_success": "Signed in",
+    "login_failed": "Failed sign-in",
+    "login_rate_limited": "Sign-in rate limited",
+    "login_locked_out": "Locked-out sign-in attempt",
+    "account_locked": "Account locked",
+    "access_denied": "Access denied",
+    "user_created": "User created",
+    "user_deleted": "User deleted",
+    "user_deactivated": "User deactivated",
+    "user_reactivated": "User reactivated",
+    "user_role_changed": "Role changed",
+    "user_password_reset": "Password reset",
+    "user_password_changed": "Password changed",
+    "proxy_user_created": "Proxy user auto-provisioned",
+    "scope_added": "Scope added",
+    "scope_removed": "Scope removed",
+    "webhook_rate_limited": "Webhook rate limited",
 }
 
 _EVENT_HOT = {"feedback_true_positive", "feedback_false_positive", "notification_sent"}
@@ -792,7 +888,7 @@ def _timeline_html(events):
     )
 
 
-def render_detail(alert, filter_qs="", prev_id=None, next_id=None, username=None, csrf_token="", events=None):
+def render_detail(alert, filter_qs="", prev_id=None, next_id=None, username=None, csrf_token="", events=None, can_assign=False):
     raw_pretty = json.dumps(json.loads(alert["raw_json"]), indent=2)
     suffix = f"?{filter_qs}" if filter_qs else ""
     nav = ['<a class="back" href="/' + suffix + '">&larr; back to queue</a>']
@@ -817,6 +913,8 @@ def render_detail(alert, filter_qs="", prev_id=None, next_id=None, username=None
     left = (
         '<div><p class="panel-label">Alert</p>' + _facts_html(alert)
         + _feedback_html(alert, filter_qs, csrf_token=csrf_token)
+        + _assign_html(alert, filter_qs, csrf_token=csrf_token,
+                       username=username, can_assign=can_assign)
         + _snooze_html(alert, filter_qs, csrf_token=csrf_token)
         + _timeline_html(events or [])
         + '<details class="raw"><summary>Raw alert JSON</summary><pre>'
@@ -1049,41 +1147,165 @@ def _role_select(name, selected, style=""):
     return f'<select name="{name}" {style or _INLINE_INPUT_STYLE}>{opts}</select>'
 
 
-def render_users(users, current_username, csrf_token="", error=None, notice=None):
+def render_me(alerts, username, csrf_token="", is_admin=False, analyst_stat=None):
+    """The signed-in user's queue: their open claimed alerts, oldest first."""
+    if alerts:
+        rows = "".join(_alert_row_html(a, f"/alert/{a['id']}?assigned=me") for a in alerts)
+        table = (
+            '<div class="table-wrap"><table><thead><tr>'
+            '<th class="check"></th>'
+            "<th>Time</th><th>Source</th><th>Rule</th><th>Target</th><th>Source IP</th>"
+            "<th style=\"text-align:right\">Score</th><th>Verdict</th>"
+            "</tr></thead><tbody>" + rows + "</tbody></table></div>"
+        )
+    else:
+        table = (
+            '<div class="table-wrap"><div class="empty">Nothing claimed right now.<br><br>'
+            "Claim an alert from its detail page and it appears here until you decide it."
+            "</div></div>"
+        )
+    stat_html = ""
+    if analyst_stat and analyst_stat["decisions"]:
+        stat_html = (
+            '<div class="hint" style="margin:0 0 14px">'
+            f'Your track record: {analyst_stat["decisions"]} decision(s), '
+            f'{analyst_stat["overturned"]} overturned &middot; '
+            f'current learning-loop weight {analyst_stat["weight"]:.2f}</div>'
+        )
+    body = (
+        _masthead('<a class="back" href="/">&larr; queue</a> <a class="back" href="/cases">Cases</a>',
+                  username=username, is_admin=is_admin)
+        + f'<p class="panel-label">My queue &mdash; open alerts assigned to @{_esc(username)}, oldest first</p>'
+        + stat_html + table
+    )
+    return page("sift — my queue", body)
+
+
+def render_audit(events, page_n=1, has_next=False, actor="", action="", username=None):
+    """Admin audit trail: every event, newest first, with actor/action filters."""
+    action_opts = sorted(set(_EVENT_LABELS) | {e["event_type"] for e in events})
+    filter_form = (
+        '<form class="search" method="get" action="/audit">'
+        f'<input type="search" name="actor" placeholder="filter by actor…" value="{_esc(actor)}">'
+        '<select name="action"><option value="">any event</option>'
+        + "".join(
+            f'<option value="{_esc(a)}"{" selected" if a == action else ""}>{_esc(_EVENT_LABELS.get(a, a))}</option>'
+            for a in action_opts
+        )
+        + '</select><button class="btn" type="submit">Filter</button>'
+        + ('<a class="clear" href="/audit">clear</a>' if (actor or action) else "")
+        + "</form>"
+    )
+    if events:
+        rows = []
+        for e in events:
+            label = _EVENT_LABELS.get(e["event_type"], e["event_type"])
+            alert_cell = (f'<a href="/alert/{e["alert_id"]}" style="color:var(--accent)">#{e["alert_id"]}</a>'
+                          if e["alert_id"] else "—")
+            change = " &rarr; ".join(_esc(v) for v in (e.get("old_value"), e.get("new_value")) if v)
+            rows.append(
+                f'<tr><td class="time" data-label="Time">{_fmt_time(e["created_at"])}</td>'
+                f'<td data-label="Event">{_esc(label)}</td>'
+                f'<td class="mono" data-label="Actor">{_esc(e.get("actor") or "—")}</td>'
+                f'<td class="mono" data-label="Alert">{alert_cell}</td>'
+                f'<td class="mono" data-label="Detail">{change or "—"}</td></tr>'
+            )
+        table = (
+            '<div class="table-wrap"><table><thead><tr>'
+            "<th>Time</th><th>Event</th><th>Actor</th><th>Alert</th><th>Detail</th>"
+            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
+        )
+    else:
+        table = ('<div class="table-wrap"><div class="empty">No audit events match.</div></div>')
+
+    pager = ""
+    if page_n > 1 or has_next:
+        def _page_href(n):
+            pairs = [(k, v) for k, v in (("actor", actor), ("action", action)) if v]
+            if n > 1:
+                pairs.append(("page", str(n)))
+            return "/audit" + ("?" + urllib.parse.urlencode(pairs) if pairs else "")
+        links = []
+        if page_n > 1:
+            links.append(f'<a class="back" href="{_page_href(page_n - 1)}">&larr; newer</a>')
+        links.append(f'<span style="color:var(--faint);font-family:var(--mono);font-size:12px">page {page_n}</span>')
+        if has_next:
+            links.append(f'<a class="back" href="{_page_href(page_n + 1)}">older &rarr;</a>')
+        pager = ('<div style="display:flex;gap:16px;justify-content:center;margin-top:16px">'
+                 + "".join(links) + "</div>")
+
+    body = (
+        _masthead('<a class="back" href="/">&larr; queue</a>', username=username, is_admin=True)
+        + '<div class="toolbar"><p class="panel-label" style="margin:0">Audit trail &mdash; '
+        'every sign-in, verdict, and admin action</p>' + filter_form + "</div>"
+        + table + pager
+    )
+    return page("sift — audit", body)
+
+
+_SCOPE_DIMENSIONS = ("source", "target", "rule")
+
+
+def render_users(users, current_username, csrf_token="", scopes=None, analyst_stats=None, error=None, notice=None):
     csrf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
     small_btn = 'class="btn" style="padding:7px 12px;font-size:12px"'
+    scopes = scopes or {}
+    now = dt.datetime.now().isoformat(timespec="seconds")
 
     rows = []
     for u in users:
         uname = _esc(u["username"])
         is_self = u["username"] == current_username
+        active = bool(u.get("is_active", 1))
+        locked = bool(u.get("locked_until")) and u["locked_until"] > now
         hidden_user = f'<input type="hidden" name="username" value="{uname}">'
-        role_form = (
-            f'<form method="post" action="/users/role" style="display:flex;gap:6px;align-items:center">'
-            + csrf + hidden_user + _role_select("role", u["role"])
-            + f'<button {small_btn} type="submit">Apply</button></form>'
-        )
-        reset_form = (
-            f'<form method="post" action="/users/password" style="display:flex;gap:6px;align-items:center">'
-            + csrf + hidden_user
-            + f'<input type="password" name="password" placeholder="new password" '
-              f'autocomplete="new-password" minlength="8" required {_INLINE_INPUT_STYLE}>'
-            + f'<button {small_btn} type="submit">Reset</button></form>'
-        )
-        delete_form = "" if is_self else (
-            f'<form method="post" action="/users/delete" style="display:inline" '
-            f'onsubmit="return confirm(\'Delete user {uname}? Their sessions end immediately.\')">'
-            + csrf + hidden_user
-            + f'<button {small_btn} type="submit" '
-            f'style="padding:7px 12px;font-size:12px;border-color:var(--escalate);color:#f0a4a1">Delete</button></form>'
-        )
+        pills = ""
+        if not active:
+            pills += ' <span class="pill muted">deactivated</span>'
+        elif locked:
+            pills += ' <span class="pill v-review">locked</span>'
+        if active:
+            role_form = (
+                f'<form method="post" action="/users/role" style="display:flex;gap:6px;align-items:center">'
+                + csrf + hidden_user + _role_select("role", u["role"])
+                + f'<button {small_btn} type="submit">Apply</button></form>'
+            )
+            reset_form = (
+                f'<form method="post" action="/users/password" style="display:flex;gap:6px;align-items:center">'
+                + csrf + hidden_user
+                + f'<input type="password" name="password" placeholder="new password" '
+                  f'autocomplete="new-password" minlength="8" required {_INLINE_INPUT_STYLE}>'
+                + f'<button {small_btn} type="submit">Reset</button></form>'
+            )
+            action_form = "" if is_self else (
+                f'<form method="post" action="/users/deactivate" style="display:inline" '
+                f'onsubmit="return confirm(\'Deactivate user {uname}? Their sessions end immediately.\')">'
+                + csrf + hidden_user
+                + f'<button {small_btn} type="submit" '
+                f'style="padding:7px 12px;font-size:12px;border-color:var(--review);color:var(--review)">Deactivate</button></form>'
+            )
+        else:
+            role_form = f'<span class="mono" style="color:var(--faint)">{_esc(u["role"])}</span>'
+            reset_form = ""
+            action_form = (
+                f'<form method="post" action="/users/reactivate" style="display:inline">'
+                + csrf + hidden_user
+                + f'<button {small_btn} type="submit">Reactivate</button></form> '
+                f'<form method="post" action="/users/delete" style="display:inline" '
+                f'onsubmit="return confirm(\'Permanently delete user {uname}? Audit rows will point at a missing account.\')">'
+                + csrf + hidden_user
+                + f'<button {small_btn} type="submit" '
+                f'style="padding:7px 12px;font-size:12px;border-color:var(--escalate);color:#f0a4a1">Delete</button></form>'
+            )
+        name_style = "" if active else ' style="color:var(--faint)"'
         rows.append(
-            f'<tr><td class="mono" data-label="User">{uname}'
+            f'<tr><td class="mono" data-label="User"><span{name_style}>{uname}</span>'
             + (' <span style="color:var(--faint);font-size:11px">(you)</span>' if is_self else "")
+            + pills
             + f'</td><td data-label="Role">{role_form}</td>'
             f'<td class="time" data-label="Created">{_fmt_time(u["created_at"])}</td>'
             f'<td data-label="Password">{reset_form}</td>'
-            f'<td data-label="">{delete_form}</td></tr>'
+            f'<td data-label="">{action_form}</td></tr>'
         )
 
     table = (
@@ -1091,6 +1313,61 @@ def render_users(users, current_username, csrf_token="", error=None, notice=None
         "<th>User</th><th>Role</th><th>Created</th><th>Password</th><th></th>"
         "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
     )
+
+    # Visibility scopes: a user with no rows sees everything; rows are OR'd.
+    scope_rows = []
+    for u in users:
+        for s in scopes.get(u["username"], []):
+            scope_rows.append(
+                f'<tr><td class="mono" data-label="User">{_esc(s["username"])}</td>'
+                f'<td class="mono" data-label="Dimension">{_esc(s["dimension"])}</td>'
+                f'<td class="mono" data-label="Pattern">{_esc(s["pattern"])}</td>'
+                f'<td data-label="">'
+                f'<form method="post" action="/users/scope-delete" style="display:inline">'
+                + csrf
+                + f'<input type="hidden" name="scope_id" value="{s["id"]}">'
+                f'<button {small_btn} type="submit">Remove</button></form></td></tr>'
+            )
+    scope_table = (
+        ('<div class="table-wrap" style="margin-bottom:14px"><table><thead><tr>'
+         "<th>User</th><th>Dimension</th><th>Pattern</th><th></th>"
+         "</tr></thead><tbody>" + "".join(scope_rows) + "</tbody></table></div>")
+        if scope_rows else
+        '<div class="hint" style="margin:0 0 14px">No scopes defined — every user sees every alert.</div>'
+    )
+    user_opts = "".join(f'<option value="{_esc(u["username"])}">{_esc(u["username"])}</option>' for u in users)
+    dim_opts = "".join(f'<option value="{d}">{d}</option>' for d in _SCOPE_DIMENSIONS)
+    scope_add = (
+        f'<form method="post" action="/users/scope-add" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
+        + csrf
+        + f'<select name="username" {_INLINE_INPUT_STYLE}>{user_opts}</select>'
+        f'<select name="dimension" {_INLINE_INPUT_STYLE}>{dim_opts}</select>'
+        f'<input type="text" name="pattern" placeholder="substring, e.g. ot-" required maxlength="128" {_INLINE_INPUT_STYLE}>'
+        f'<button {small_btn} type="submit">Add scope</button></form>'
+    )
+    scope_html = (
+        '<p class="panel-label">Visibility scopes &mdash; a user with scope rows sees only matching '
+        'alerts (case-insensitive substring, OR across rows); no rows means everything</p>'
+        + scope_table + scope_add
+    )
+
+    trust_html = ""
+    if analyst_stats:
+        trows = "".join(
+            f'<tr><td class="mono" data-label="Analyst">{_esc(s["username"])}</td>'
+            f'<td class="num" data-label="Decisions">{s["decisions"]}</td>'
+            f'<td class="num" data-label="Overturned">{s["overturned"]}</td>'
+            f'<td class="num" data-label="Weight">{s["weight"]:.2f}</td></tr>'
+            for s in analyst_stats
+        )
+        trust_html = (
+            '<p class="panel-label" style="margin-top:26px">Analyst track record &mdash; weight is how much '
+            'each verdict moves a rule\'s tally (dampen-only, never above 1.0)</p>'
+            '<div class="table-wrap" style="margin-bottom:26px"><table><thead><tr>'
+            '<th>Analyst</th><th style="text-align:right">Decisions</th>'
+            '<th style="text-align:right">Overturned</th><th style="text-align:right">Weight</th>'
+            "</tr></thead><tbody>" + trows + "</tbody></table></div>"
+        )
 
     create = (
         '<p class="panel-label">Add a user</p>'
@@ -1113,8 +1390,9 @@ def render_users(users, current_username, csrf_token="", error=None, notice=None
     body = (
         _masthead('<a class="back" href="/">&larr; queue</a>', username=current_username, is_admin=True)
         + _banner(error, notice)
-        + '<p class="panel-label">Users &mdash; roles apply immediately; password resets sign that user out everywhere</p>'
-        + table + create
+        + '<p class="panel-label">Users &mdash; roles apply immediately; password resets sign that user out everywhere; '
+        'retire accounts by deactivating them (audit history keeps its author)</p>'
+        + table + trust_html + scope_html + create
     )
     return page("sift — users", body)
 

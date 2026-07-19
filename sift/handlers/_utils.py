@@ -13,10 +13,13 @@ def _parse_filter(params):
     snoozed = params.get("snoozed", [""])[0] == "1"
     age_raw = params.get("age", [""])[0]
     age_hours = int(age_raw) if age_raw.isdigit() else None
-    return verdict, q, snoozed, age_hours
+    assigned = params.get("assigned", [None])[0]
+    if assigned not in (None, "me", "none"):
+        assigned = None
+    return verdict, q, snoozed, age_hours, assigned
 
 
-def _filter_qs(verdict, q, snoozed, age_hours):
+def _filter_qs(verdict, q, snoozed, age_hours, assigned=None):
     pairs = []
     if verdict:
         pairs.append(("verdict", verdict))
@@ -26,11 +29,22 @@ def _filter_qs(verdict, q, snoozed, age_hours):
         pairs.append(("snoozed", "1"))
     if age_hours:
         pairs.append(("age", str(age_hours)))
+    if assigned:
+        pairs.append(("assigned", assigned))
     return urllib.parse.urlencode(pairs)
 
 
-def _neighbor_ids(alert_id, verdict, q, snoozed, age_hours):
-    ids = db.list_alert_ids(verdict_filter=verdict, q=q, snoozed=snoozed, min_age_hours=age_hours)
+def _resolve_assigned(assigned, sess):
+    """Map the querystring value to what the db layer expects: a username,
+    'none' for unassigned, or None for everything."""
+    if assigned == "me":
+        return sess.get("username") or "none"
+    return assigned
+
+
+def _neighbor_ids(alert_id, verdict, q, snoozed, age_hours, scopes=None, assigned=None):
+    ids = db.list_alert_ids(verdict_filter=verdict, q=q, snoozed=snoozed,
+                            min_age_hours=age_hours, scopes=scopes, assigned=assigned)
     if alert_id not in ids:
         return None, None
     i = ids.index(alert_id)

@@ -1,8 +1,10 @@
 """HTTP handler: routing, auth helpers, and tiny response primitives."""
 
 import hmac
+import ipaddress
 import json
 import re
+import secrets as _secrets
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
@@ -10,17 +12,24 @@ import config
 from .storage import db
 from .ui import views
 from . import ratelimit
-from .handlers.dashboard import handle_dashboard, handle_alert_detail, handle_cases, handle_case, handle_metrics
+from .handlers.dashboard import (
+    handle_dashboard, handle_alert_detail, handle_cases, handle_case,
+    handle_metrics, handle_me,
+)
 from .handlers.webhooks import WEBHOOK_NORMALIZERS, handle_ingest
 from .handlers.feedback import (
     handle_login, handle_logout,
     handle_feedback, handle_snooze, handle_unsnooze, handle_bulk_feedback,
+    handle_claim, handle_unclaim, handle_case_claim,
 )
 from .handlers.users import (
     handle_users_page, handle_account_page,
     handle_user_create, handle_user_role, handle_user_password,
     handle_user_delete, handle_account_password,
+    handle_user_deactivate, handle_user_reactivate,
+    handle_scope_add, handle_scope_delete,
 )
+from .handlers.audit import handle_audit_page
 
 
 def _parse_session_cookie(headers):
@@ -29,6 +38,22 @@ def _parse_session_cookie(headers):
         if name.strip() == "sift_session":
             return value.strip()
     return ""
+
+
+_proxy_networks = None  # parsed lazily so tests can mutate config and reset
+
+
+def _client_in_trusted_proxies(client_ip):
+    global _proxy_networks
+    if _proxy_networks is None:
+        _proxy_networks = [
+            ipaddress.ip_network(c, strict=False) for c in config.TRUSTED_PROXY_IPS
+        ]
+    try:
+        addr = ipaddress.ip_address(client_ip)
+    except ValueError:
+        return False
+    return any(addr in net for net in _proxy_networks)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -74,9 +99,32 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(length) if length else b""
 
     # --- auth helpers -----------------------------------------------------
+    def _proxy_auth(self):
+        """Header auth from a trusted reverse proxy. Returns a sess dict or
+        None. The header is ignored entirely unless the direct client IP is
+        inside TRUSTED_PROXY_IPS — that refusal is the whole security model."""
+        if not config.TRUSTED_PROXY_HEADER or not config.TRUSTED_PROXY_IPS:
+            return None
+        if not _client_in_trusted_proxies(self.client_address[0]):
+            return None
+        username = self.headers.get(config.TRUSTED_PROXY_HEADER, "").strip()
+        if not username or len(username) > 64:
+            return None
+        user = db.get_user(username)
+        if user is None and config.PROXY_AUTO_CREATE:
+            # Unusable random password by construction — the proxy is the
+            # only way in for auto-provisioned identities.
+            db.create_user(username, _secrets.token_urlsafe(32), role="read_only")
+            db.log_event(0, "proxy_user_created", actor=self.client_address[0], new_value=username)
+            user = db.get_user(username)
+        if user is None or not user["is_active"]:
+            return None
+        return {"username": user["username"], "role": user["role"], "csrf_token": ""}
+
     def _require_auth(self):
         if not db.has_any_user() and config.SIFT_DEV_NO_AUTH:
-            return {"username": None, "role": "admin", "csrf_token": ""}
+            return {"username": None, "role": "admin", "csrf_token": "",
+                    "caps": db.user_capabilities(None, "admin"), "scopes": []}
         if not db.has_any_user() and not config.SIFT_DEV_NO_AUTH:
             # No users yet and dev mode is off — redirect to login to create first account.
             self._redirect("/login")
@@ -84,18 +132,34 @@ class Handler(BaseHTTPRequestHandler):
         token = _parse_session_cookie(self.headers)
         sess = db.get_session(token)
         if sess is None:
+            sess = self._proxy_auth()
+        if sess is None:
             self._redirect("/login")
+            return None
+        user = db.get_user(sess["username"])
+        sess["caps"] = db.user_capabilities(
+            sess["username"], sess["role"],
+            (user or {}).get("extra_caps"), (user or {}).get("denied_caps"),
+        )
+        sess["scopes"] = db.list_scopes(sess["username"])
+        return sess
+
+    def _require_cap(self, cap):
+        """Auth + capability gate. Roles are just named capability bundles;
+        this is the only permission check route handlers use."""
+        sess = self._require_auth()
+        if sess is None:
+            return None
+        if cap not in sess["caps"]:
+            db.log_event(0, "access_denied", actor=sess["username"],
+                         new_value=f"{cap}: {self.command} {self.path}")
+            self._send(403, views.page(
+                "Forbidden", "<p>Your account does not have permission for this action.</p>"))
             return None
         return sess
 
     def _require_write(self):
-        sess = self._require_auth()
-        if sess is None:
-            return None
-        if sess["role"] == "read_only":
-            self._send(403, views.page("Forbidden", "<p>Your account is read-only.</p>"))
-            return None
-        return sess
+        return self._require_cap("triage")
 
     def _check_csrf(self, form, sess):
         if not sess["csrf_token"]:
@@ -128,6 +192,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             return handle_dashboard(self, parsed, sess)
 
+        if path == "/me":
+            return handle_me(self, parsed, sess)
+
         m = re.fullmatch(r"/alert/(\d+)", path)
         if m:
             return handle_alert_detail(self, parsed, int(m.group(1)), sess)
@@ -140,6 +207,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/users":
             return handle_users_page(self, parsed, sess)
+
+        if path == "/audit":
+            return handle_audit_page(self, parsed, sess)
 
         if path == "/account":
             return handle_account_page(self, parsed, sess)
@@ -185,6 +255,18 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             return handle_unsnooze(self, int(m.group(1)))
 
+        m = re.fullmatch(r"/alert/(\d+)/claim", path)
+        if m:
+            return handle_claim(self, int(m.group(1)))
+
+        m = re.fullmatch(r"/alert/(\d+)/unclaim", path)
+        if m:
+            return handle_unclaim(self, int(m.group(1)))
+
+        m = re.fullmatch(r"/case/(user|ip|target)/([^/]+)/claim", path)
+        if m:
+            return handle_case_claim(self, m.group(1), urllib.parse.unquote(m.group(2)))
+
         if path == "/bulk-feedback":
             return handle_bulk_feedback(self)
 
@@ -197,8 +279,20 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/users/password":
             return handle_user_password(self)
 
+        if path == "/users/deactivate":
+            return handle_user_deactivate(self)
+
+        if path == "/users/reactivate":
+            return handle_user_reactivate(self)
+
         if path == "/users/delete":
             return handle_user_delete(self)
+
+        if path == "/users/scope-add":
+            return handle_scope_add(self)
+
+        if path == "/users/scope-delete":
+            return handle_scope_delete(self)
 
         if path == "/account/password":
             return handle_account_password(self)

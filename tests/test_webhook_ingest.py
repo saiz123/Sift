@@ -61,7 +61,10 @@ class TestWebhookIngest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
-        os.unlink(cls.db_path)
+        try:
+            os.unlink(cls.db_path)
+        except OSError:
+            pass  # a WAL handle can linger briefly on Windows
 
     def test_wazuh_ingest_returns_200(self):
         payload = {

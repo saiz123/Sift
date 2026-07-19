@@ -10,6 +10,7 @@ from .routes import Handler, WEBHOOK_NORMALIZERS
 
 def main():
     db.init_db()
+    purged = db.purge_old_events(config.AUDIT_RETENTION_DAYS)
     plugins.load_plugins()
     server = ThreadingHTTPServer((config.HOST, config.PORT), Handler)
     print("\n  sift is listening")
@@ -32,6 +33,8 @@ def main():
               + (f", {len(plugins.FAILED)} skipped — see warnings above" if plugins.FAILED else ""))
     if config.THEHIVE_URL and not config.THEHIVE_URL.startswith("https://"):
         print("  WARNING: THEHIVE_URL is not https — API token will be sent in cleartext\n")
+    if purged:
+        print(f"  audit     : purged {purged} events older than {config.AUDIT_RETENTION_DAYS} days")
     if not db.has_any_user():
         print("  AUTH: no users configured — run `python cli.py init-user` to add one")
     print("  Ctrl-C to stop\n")

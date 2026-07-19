@@ -4,6 +4,7 @@ sift CLI — convenience wrapper for common operations.
     python cli.py serve              start the sift server
     python cli.py send <file.json>   POST an alert file to a running sift
     python cli.py init-db            initialise / migrate the database
+    python cli.py reset-password U   reset user U's password (ends their sessions)
     python cli.py export             dump all alerts as JSON lines to stdout
     python cli.py reset-demo         clear the DB and load all sample_alerts/
 
@@ -106,6 +107,26 @@ def cmd_init_user(args):
     except Exception as exc:
         print(f"  error: {exc}", file=sys.stderr)
         sys.exit(1)
+
+
+def cmd_reset_password(args):
+    from sift.storage import db
+    db.init_db()
+    if not db.get_user(args.username):
+        print(f"  error: no such user '{args.username}'.", file=sys.stderr)
+        sys.exit(1)
+    password = args.password or getpass.getpass("  New password: ")
+    if len(password) < 8:
+        print("  error: password must be at least 8 characters.", file=sys.stderr)
+        sys.exit(1)
+    db.update_user_password(args.username, password)
+    db.clear_user_login_failures(args.username)
+    db.delete_sessions_for(args.username)
+    if args.activate:
+        db.set_user_active(args.username, True)
+    db.log_event(0, "user_password_reset", actor="cli", new_value=args.username)
+    print(f"  password for '{args.username}' reset; sessions ended"
+          + ("; account reactivated." if args.activate else "."))
 
 
 def cmd_init_db(args):
@@ -245,6 +266,14 @@ def main():
                         choices=["admin", "analyst", "read_only"],
                         help="role for the new user (default: admin)")
 
+    p_reset = sub.add_parser("reset-password",
+                             help="reset a user's password (ends their sessions, clears any lockout)")
+    p_reset.add_argument("username")
+    p_reset.add_argument("--password", default="",
+                        help="set non-interactively (visible in shell history — prefer the prompt)")
+    p_reset.add_argument("--activate", action="store_true",
+                        help="also reactivate a deactivated account")
+
     p_export = sub.add_parser("export", help="dump all alerts as JSON lines")
     p_export  # no extra args
 
@@ -262,6 +291,7 @@ def main():
         "send": cmd_send,
         "init-db": cmd_init_db,
         "init-user": cmd_init_user,
+        "reset-password": cmd_reset_password,
         "export": cmd_export,
         "reset-demo": cmd_reset_demo,
         "eval": cmd_eval,

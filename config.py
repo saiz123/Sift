@@ -377,9 +377,92 @@ SIFT_WEBHOOK_TOKEN = os.environ.get("SIFT_WEBHOOK_TOKEN", "")
 # Set SIFT_SESSION_SECRET to a fixed random hex string so sessions survive
 # server restarts. Leave unset and a new secret is generated each boot
 # (all existing sessions are invalidated on restart — acceptable for dev).
+# SESSION_IDLE_HOURS signs a session out after that many hours without a
+# request, independent of the absolute SESSION_MAX_HOURS cap; 0 disables.
 # ---------------------------------------------------------------------------
 SESSION_MAX_HOURS = int(os.environ.get("SIFT_SESSION_HOURS", "24"))
+SESSION_IDLE_HOURS = int(os.environ.get("SIFT_SESSION_IDLE_HOURS", "4"))
 SESSION_SECRET = os.environ.get("SIFT_SESSION_SECRET", _secrets.token_hex(32))
+
+# ---------------------------------------------------------------------------
+# Password hashing cost.
+# New and re-hashed passwords use PBKDF2-HMAC-SHA256 at this many iterations
+# (OWASP's 2024 recommendation is 600,000). Existing hashes made at an older
+# cost are upgraded transparently on the user's next successful login.
+# ---------------------------------------------------------------------------
+PBKDF2_ITERATIONS = int(os.environ.get("SIFT_PBKDF2_ITERATIONS", "600000"))
+
+# ---------------------------------------------------------------------------
+# Per-account login lockout (persisted in the DB; complements the per-IP
+# rate limiter below). After LOGIN_LOCKOUT_THRESHOLD consecutive failures an
+# account is locked with exponential backoff — 60s doubling per further
+# failure, capped at LOGIN_LOCKOUT_MAX_S. A successful login, an admin
+# password reset, or `python cli.py reset-password` clears it.
+# ---------------------------------------------------------------------------
+LOGIN_LOCKOUT_THRESHOLD = int(os.environ.get("SIFT_LOCKOUT_THRESHOLD", "5"))
+LOGIN_LOCKOUT_MAX_S = int(os.environ.get("SIFT_LOCKOUT_MAX_S", "900"))
+
+# ---------------------------------------------------------------------------
+# Audit log retention. Events older than this many days are purged at server
+# startup; 0 keeps everything forever. (`reset-demo` also clears the log.)
+# ---------------------------------------------------------------------------
+AUDIT_RETENTION_DAYS = int(os.environ.get("SIFT_AUDIT_RETENTION_DAYS", "365"))
+
+# ---------------------------------------------------------------------------
+# Trusted-reverse-proxy header authentication (OFF by default).
+#
+# For SSO setups: an authenticating proxy (Authelia, oauth2-proxy, nginx
+# basic-auth, ...) in front of sift sets a header naming the signed-in user,
+# and sift trusts it — but ONLY when the direct client IP of the request is
+# inside TRUSTED_PROXY_IPS (comma-separated CIDRs). That IP pin is the whole
+# security model: without it, anyone who can reach the port can impersonate
+# any user by setting the header themselves.
+#
+# Only enable when sift is reachable exclusively through the proxy, and make
+# sure the proxy strips/overwrites the header on inbound requests. With
+# PROXY_AUTO_CREATE=1, unknown header usernames are auto-provisioned as
+# read_only accounts (promote them on /users afterwards if needed).
+# ---------------------------------------------------------------------------
+TRUSTED_PROXY_HEADER = os.environ.get("SIFT_TRUSTED_PROXY_HEADER", "")   # e.g. "X-Remote-User"
+TRUSTED_PROXY_IPS = [c.strip() for c in os.environ.get("SIFT_TRUSTED_PROXY_IPS", "").split(",") if c.strip()]
+PROXY_AUTO_CREATE = os.environ.get("SIFT_PROXY_AUTO_CREATE", "0") == "1"
+
+# ---------------------------------------------------------------------------
+# Role capabilities.
+# Roles are named bundles of capabilities; route guards check capabilities,
+# not role strings, so "an analyst who can't bulk-decide" is a data change
+# (users.denied_caps), not a code change. Per-user overrides live on the
+# users row: extra_caps (additive) and denied_caps (subtractive), JSON lists.
+# ---------------------------------------------------------------------------
+ROLE_CAPS = {
+    "read_only": {"view"},
+    "analyst":   {"view", "triage", "bulk", "snooze", "assign"},
+    "admin":     {"view", "triage", "bulk", "snooze", "assign",
+                  "manage_users", "view_audit"},
+}
+
+# ---------------------------------------------------------------------------
+# Alert assignment.
+# When AUTO_ASSIGN_ON_VERDICT is on, deciding an unassigned alert claims it
+# retroactively so ownership and attribution agree. Ownership is always soft:
+# anyone with the assign capability can take over, and every takeover is
+# audited.
+# ---------------------------------------------------------------------------
+AUTO_ASSIGN_ON_VERDICT = os.environ.get("SIFT_AUTO_ASSIGN_ON_VERDICT", "1") == "1"
+
+# ---------------------------------------------------------------------------
+# Per-analyst trust in the learning loop.
+# An analyst whose verdicts keep getting overturned by colleagues contributes
+# less weight to a rule's false-positive tally (Wilson lower bound of their
+# non-overturned rate, floored at ANALYST_TRUST_FLOOR). Weights never exceed
+# 1.0 — trust dampens noise, it never amplifies a voice. Analysts with fewer
+# than ANALYST_TRUST_MIN_DECISIONS decisions weigh a neutral 1.0: absence of
+# track record is not evidence of unreliability.
+# ---------------------------------------------------------------------------
+ANALYST_TRUST_ENABLED = os.environ.get("SIFT_ANALYST_TRUST", "1") == "1"
+ANALYST_TRUST_Z = float(os.environ.get("SIFT_ANALYST_TRUST_Z", "1.0"))
+ANALYST_TRUST_FLOOR = float(os.environ.get("SIFT_ANALYST_TRUST_FLOOR", "0.25"))
+ANALYST_TRUST_MIN_DECISIONS = int(os.environ.get("SIFT_ANALYST_TRUST_MIN_DECISIONS", "5"))
 
 # ---------------------------------------------------------------------------
 # Development no-auth mode.
