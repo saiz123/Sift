@@ -40,133 +40,205 @@ def _db():
         conn.close()
 
 
+def _column_names(conn, table):
+    return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _add_column_if_missing(conn, table, column, decl):
+    """Idempotent ALTER: add `column` only if it isn't already present.
+
+    Keeps each migration safe to run on both a fresh DB and one that predates
+    the numbered-migration framework (where these columns were added ad-hoc at
+    startup), so converging an old DB onto the version ledger is a no-op change.
+    """
+    if column not in _column_names(conn, table):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+
+def _migration_001_base_schema(conn):
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS alerts (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            received_at     TEXT NOT NULL,
+            rule_id         TEXT,
+            rule_desc       TEXT,
+            rule_level      INTEGER,
+            src_ip          TEXT,
+            src_user        TEXT,
+            target          TEXT,
+            file_hash       TEXT,
+            score           INTEGER NOT NULL,
+            verdict         TEXT NOT NULL,
+            receipt_json    TEXT NOT NULL,
+            raw_json        TEXT NOT NULL,
+            analyst_verdict TEXT,
+            decided_at      TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS rule_stats (
+            rule_id   TEXT PRIMARY KEY,
+            total     INTEGER NOT NULL DEFAULT 0,
+            fp        INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS rule_target_stats (
+            rule_id   TEXT NOT NULL,
+            target    TEXT NOT NULL,
+            total     INTEGER NOT NULL DEFAULT 0,
+            fp        INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (rule_id, target)
+        );
+
+        CREATE TABLE IF NOT EXISTS enrich_cache (
+            cache_key TEXT PRIMARY KEY,
+            value_json TEXT NOT NULL,
+            cached_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_alerts_received  ON alerts(received_at);
+        CREATE INDEX IF NOT EXISTS idx_alerts_dedup     ON alerts(rule_id, src_ip);
+        CREATE INDEX IF NOT EXISTS idx_alerts_verdict   ON alerts(verdict);
+        CREATE INDEX IF NOT EXISTS idx_alerts_src_user  ON alerts(src_user);
+        CREATE INDEX IF NOT EXISTS idx_alerts_src_ip    ON alerts(src_ip);
+        CREATE INDEX IF NOT EXISTS idx_alerts_target    ON alerts(target);
+        CREATE INDEX IF NOT EXISTS idx_alerts_rule_recv ON alerts(rule_id, received_at);
+
+        CREATE TABLE IF NOT EXISTS alert_events (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            alert_id    INTEGER NOT NULL,
+            event_type  TEXT NOT NULL,
+            actor       TEXT,
+            old_value   TEXT,
+            new_value   TEXT,
+            created_at  TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_events_alert ON alert_events(alert_id);
+
+        CREATE TABLE IF NOT EXISTS users (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            username      TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            salt          TEXT NOT NULL,
+            role          TEXT NOT NULL DEFAULT 'analyst',
+            created_at    TEXT NOT NULL,
+            is_active     INTEGER NOT NULL DEFAULT 1,
+            failed_count  INTEGER NOT NULL DEFAULT 0,
+            locked_until  TEXT,
+            extra_caps    TEXT,
+            denied_caps   TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS sessions (
+            token      TEXT PRIMARY KEY,
+            username   TEXT NOT NULL,
+            csrf_token TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            last_seen  TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS scopes (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            username  TEXT NOT NULL,
+            dimension TEXT NOT NULL,     -- 'source' | 'target' | 'rule'
+            pattern   TEXT NOT NULL      -- substring match, like CRITICAL_ASSETS
+        );
+        CREATE INDEX IF NOT EXISTS idx_scopes_user ON scopes(username);
+
+        CREATE TABLE IF NOT EXISTS analyst_stats (
+            username    TEXT PRIMARY KEY,
+            decisions   INTEGER NOT NULL DEFAULT 0,
+            overturned  INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_events_created ON alert_events(created_at);
+        """
+    )
+
+
+def _migration_002_alert_columns(conn):
+    for col in ("snoozed_until", "source", "analyst_user", "decision_reason", "attack_json",
+                "assigned_to", "assigned_at"):
+        _add_column_if_missing(conn, "alerts", col, "TEXT")
+    # Trust weight applied to this decision's rule-stat contribution,
+    # remembered so a re-decision can undo it exactly.
+    _add_column_if_missing(conn, "alerts", "stat_weight", "REAL")
+
+
+def _migration_003_user_columns(conn):
+    _add_column_if_missing(conn, "users", "is_active", "INTEGER NOT NULL DEFAULT 1")
+    _add_column_if_missing(conn, "users", "failed_count", "INTEGER NOT NULL DEFAULT 0")
+    for col in ("locked_until", "extra_caps", "denied_caps"):
+        _add_column_if_missing(conn, "users", col, "TEXT")
+
+
+def _migration_004_sessions_last_seen(conn):
+    _add_column_if_missing(conn, "sessions", "last_seen", "TEXT")
+
+
+def _startup_hygiene(conn):
+    """Cheap, idempotent invariants enforced on every startup (not one-time
+    migrations). Sessions store sha256(token) — 64 lowercase hex chars; any row
+    whose token isn't a hex digest (e.g. a raw url-safe-base64 token from before
+    the v1.10 hashing change, or anything malformed) can never match a lookup,
+    so purge it. Costs one re-login at most."""
+    conn.execute("DELETE FROM sessions WHERE length(token) != 64 OR token GLOB '*[^0-9a-f]*'")
+    conn.commit()
+
+
+# Ordered schema history. Append-only: never renumber or edit a shipped
+# migration — add a new (version, fn) entry instead. Each fn must be idempotent
+# so it's safe on a fresh DB and on one predating this framework. The Phase 2
+# storage work will add a per-backend dialect hook at this boundary.
+MIGRATIONS = [
+    (1, _migration_001_base_schema),
+    (2, _migration_002_alert_columns),
+    (3, _migration_003_user_columns),
+    (4, _migration_004_sessions_last_seen),
+]
+
+
+def run_migrations(conn):
+    """Apply every migration whose version isn't recorded yet, in order, each
+    committed on its own. Safe to call repeatedly and on a DB created before
+    this framework existed (its already-present schema converges as no-ops)."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS schema_migrations ("
+        " version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+    )
+    conn.commit()
+    applied = {row["version"] for row in conn.execute("SELECT version FROM schema_migrations")}
+    for version, migrate in MIGRATIONS:
+        if version in applied:
+            continue
+        try:
+            migrate(conn)
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                (version, _now()),
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+
+def schema_version(conn):
+    """Highest applied migration version, or 0 if none have run."""
+    try:
+        row = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
+    except sqlite3.OperationalError:
+        return 0
+    return (row["v"] if row and row["v"] is not None else 0)
+
+
 def init_db():
-    with _db() as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS alerts (
-                id              INTEGER PRIMARY KEY AUTOINCREMENT,
-                received_at     TEXT NOT NULL,
-                rule_id         TEXT,
-                rule_desc       TEXT,
-                rule_level      INTEGER,
-                src_ip          TEXT,
-                src_user        TEXT,
-                target          TEXT,
-                file_hash       TEXT,
-                score           INTEGER NOT NULL,
-                verdict         TEXT NOT NULL,
-                receipt_json    TEXT NOT NULL,
-                raw_json        TEXT NOT NULL,
-                analyst_verdict TEXT,
-                decided_at      TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS rule_stats (
-                rule_id   TEXT PRIMARY KEY,
-                total     INTEGER NOT NULL DEFAULT 0,
-                fp        INTEGER NOT NULL DEFAULT 0
-            );
-
-            CREATE TABLE IF NOT EXISTS rule_target_stats (
-                rule_id   TEXT NOT NULL,
-                target    TEXT NOT NULL,
-                total     INTEGER NOT NULL DEFAULT 0,
-                fp        INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (rule_id, target)
-            );
-
-            CREATE TABLE IF NOT EXISTS enrich_cache (
-                cache_key TEXT PRIMARY KEY,
-                value_json TEXT NOT NULL,
-                cached_at TEXT NOT NULL
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_alerts_received  ON alerts(received_at);
-            CREATE INDEX IF NOT EXISTS idx_alerts_dedup     ON alerts(rule_id, src_ip);
-            CREATE INDEX IF NOT EXISTS idx_alerts_verdict   ON alerts(verdict);
-            CREATE INDEX IF NOT EXISTS idx_alerts_src_user  ON alerts(src_user);
-            CREATE INDEX IF NOT EXISTS idx_alerts_src_ip    ON alerts(src_ip);
-            CREATE INDEX IF NOT EXISTS idx_alerts_target    ON alerts(target);
-            CREATE INDEX IF NOT EXISTS idx_alerts_rule_recv ON alerts(rule_id, received_at);
-
-            CREATE TABLE IF NOT EXISTS alert_events (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                alert_id    INTEGER NOT NULL,
-                event_type  TEXT NOT NULL,
-                actor       TEXT,
-                old_value   TEXT,
-                new_value   TEXT,
-                created_at  TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_events_alert ON alert_events(alert_id);
-
-            CREATE TABLE IF NOT EXISTS users (
-                id            INTEGER PRIMARY KEY AUTOINCREMENT,
-                username      TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
-                salt          TEXT NOT NULL,
-                role          TEXT NOT NULL DEFAULT 'analyst',
-                created_at    TEXT NOT NULL,
-                is_active     INTEGER NOT NULL DEFAULT 1,
-                failed_count  INTEGER NOT NULL DEFAULT 0,
-                locked_until  TEXT,
-                extra_caps    TEXT,
-                denied_caps   TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS sessions (
-                token      TEXT PRIMARY KEY,
-                username   TEXT NOT NULL,
-                csrf_token TEXT NOT NULL,
-                expires_at TEXT NOT NULL,
-                last_seen  TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS scopes (
-                id        INTEGER PRIMARY KEY AUTOINCREMENT,
-                username  TEXT NOT NULL,
-                dimension TEXT NOT NULL,     -- 'source' | 'target' | 'rule'
-                pattern   TEXT NOT NULL      -- substring match, like CRITICAL_ASSETS
-            );
-            CREATE INDEX IF NOT EXISTS idx_scopes_user ON scopes(username);
-
-            CREATE TABLE IF NOT EXISTS analyst_stats (
-                username    TEXT PRIMARY KEY,
-                decisions   INTEGER NOT NULL DEFAULT 0,
-                overturned  INTEGER NOT NULL DEFAULT 0
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_events_created ON alert_events(created_at);
-            """
-        )
-        cols = {row["name"] for row in conn.execute("PRAGMA table_info(alerts)").fetchall()}
-        for col in ("snoozed_until", "source", "analyst_user", "decision_reason", "attack_json",
-                    "assigned_to", "assigned_at"):
-            if col not in cols:
-                conn.execute(f"ALTER TABLE alerts ADD COLUMN {col} TEXT")
-        if "stat_weight" not in cols:
-            # Trust weight applied to this decision's rule-stat contribution,
-            # remembered so a re-decision can undo it exactly.
-            conn.execute("ALTER TABLE alerts ADD COLUMN stat_weight REAL")
-
-        ucols = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
-        if "is_active" not in ucols:
-            conn.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
-        if "failed_count" not in ucols:
-            conn.execute("ALTER TABLE users ADD COLUMN failed_count INTEGER NOT NULL DEFAULT 0")
-        for col in ("locked_until", "extra_caps", "denied_caps"):
-            if col not in ucols:
-                conn.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT")
-
-        scols = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
-        if "last_seen" not in scols:
-            conn.execute("ALTER TABLE sessions ADD COLUMN last_seen TEXT")
-        # Sessions now store sha256(token) — 64 lowercase hex chars. Rows from
-        # before this change hold raw url-safe-base64 tokens, which can never
-        # match a hex digest lookup; purge them (costs one re-login, and the
-        # predicate is idempotent).
-        conn.execute("DELETE FROM sessions WHERE length(token) != 64 OR token GLOB '*[^0-9a-f]*'")
+    conn = connect()
+    try:
+        run_migrations(conn)
+        _startup_hygiene(conn)
+    finally:
+        conn.close()
 
 
 def _now():
