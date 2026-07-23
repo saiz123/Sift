@@ -354,5 +354,89 @@ class TestResetPasswordCLI(unittest.TestCase):
                 username="nobody", password="whatever123", activate=False))
 
 
+class TestCSRFProtection(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server, cls.port, cls.db_path = _start_server()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        _cleanup(cls.db_path)
+
+    def test_feedback_without_csrf_token_is_rejected(self):
+        ana = _login(self.port, "ana", "anapass123")
+        self.assertIsNotNone(ana)
+        status, _, body = _request(
+            self.port, "/alert/1/feedback", "POST",
+            {"verdict": "true_positive"}, cookie=ana)
+        self.assertEqual(status, 403)
+        self.assertIn("CSRF", body)
+
+    def test_feedback_with_wrong_csrf_token_is_rejected(self):
+        ana = _login(self.port, "ana", "anapass123")
+        self.assertIsNotNone(ana)
+        status, _, body = _request(
+            self.port, "/alert/1/feedback", "POST",
+            {"verdict": "true_positive", "csrf_token": "not-the-real-token"},
+            cookie=ana)
+        self.assertEqual(status, 403)
+        self.assertIn("CSRF", body)
+
+    def test_feedback_with_valid_csrf_token_is_accepted(self):
+        ana = _login(self.port, "ana", "anapass123")
+        self.assertIsNotNone(ana)
+        csrf = _csrf_from(self.port, "/account", ana)
+        self.assertTrue(csrf)
+        status, _, _ = _request(
+            self.port, "/alert/1/feedback", "POST",
+            {"verdict": "true_positive", "csrf_token": csrf}, cookie=ana)
+        self.assertIn(status, (303, 404))  # never 403 with a valid token
+
+
+class TestLoginRateLimit(unittest.TestCase):
+    """Per-IP login throttling (sift/ratelimit.py), distinct from the
+    per-account lockout covered by TestAccountLockout."""
+
+    @classmethod
+    def setUpClass(cls):
+        import config as cfg
+        cls._old_ip_max = cfg.RATE_LIMIT_LOGIN_MAX
+        cls._old_threshold = cfg.LOGIN_LOCKOUT_THRESHOLD
+        cfg.RATE_LIMIT_LOGIN_MAX = 3
+        cfg.LOGIN_LOCKOUT_THRESHOLD = 1000  # keep per-account lockout out of the way
+        cls.server, cls.port, cls.db_path = _start_server()
+
+    @classmethod
+    def tearDownClass(cls):
+        import config as cfg
+        cfg.RATE_LIMIT_LOGIN_MAX = cls._old_ip_max
+        cfg.LOGIN_LOCKOUT_THRESHOLD = cls._old_threshold
+        cls.server.shutdown()
+        _cleanup(cls.db_path)
+
+    def test_per_ip_limit_returns_429_distinct_from_account_lockout(self):
+        import config as cfg
+        # Spread failures across distinct, nonexistent usernames so no single
+        # account's lockout counter fires — only the shared per-IP bucket can.
+        for i in range(cfg.RATE_LIMIT_LOGIN_MAX):
+            status, _, body = _request(
+                self.port, "/login", "POST",
+                {"username": f"ghost{i}", "password": "whatever99"})
+            self.assertEqual(status, 200)
+            self.assertIn("Invalid username or password.", body)
+
+        status, _, body = _request(
+            self.port, "/login", "POST",
+            {"username": "ghost-over-limit", "password": "whatever99"})
+        self.assertEqual(status, 429)
+        self.assertIn("Too many failed attempts", body)
+
+        events = [r["event_type"] for r in _sql(
+            self.db_path, "SELECT event_type FROM alert_events WHERE alert_id=0")]
+        self.assertIn("login_rate_limited", events)
+
+
 if __name__ == "__main__":
     unittest.main()
