@@ -16,6 +16,32 @@ Full suite green at 340. Next: 2.2 (split SQL into the sqlite backend).
 denies egress to github.com (proxy 403). The `reliability-foundation` branch is
 ready to push from an environment that allows it.
 
+### Resuming this work in the Claude Code CLI
+
+The 4 commits live on branch `reliability-foundation` and were delivered as a
+self-contained git bundle (`sift-reliability-foundation.bundle`). On your
+machine, from inside your local Sift clone:
+
+```bash
+# 1. Import the branch from the bundle
+git fetch /path/to/sift-reliability-foundation.bundle \
+    reliability-foundation:reliability-foundation
+git checkout reliability-foundation
+
+# 2. Sanity-check (should be 340 tests, OK)
+python -m unittest discover -s tests
+
+# 3. Push and open a PR
+git push -u origin reliability-foundation
+```
+
+Then continue the roadmap at **Phase 2.2** (split SQL from policy) below.
+Commits included:
+- Add test coverage, migration framework, and engineering goal file
+- Add durable enrichment queue (Phase 1b)
+- Add structured logging and /healthz observability (Phase 1c)
+- Add storage backend seam for pluggable storage (Phase 2.1)
+
 ---
 
 ## Phase 0 — Test-coverage foundation ✅ DONE
