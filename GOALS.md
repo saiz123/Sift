@@ -9,8 +9,8 @@ third-party dependencies on the default path, no AI-model dependency, no paid
 API, no ongoing cost, single-tenant by design. Optional self-hosted
 integrations (Postgres, TheHive, ServiceNow) are fine — never required.
 
-**Status:** Phase 0 complete. Phase 1a (migration framework) complete —
-starting Phase 1b (durable enrichment queue).
+**Status:** Phases 0, 1a, 1b complete. Full suite green at 332.
+Next: Phase 1c (structured logging & self-observability).
 
 ---
 
@@ -43,15 +43,21 @@ express Postgres DDL and blocked Phase 2.
       pre-framework DB upgrades cleanly, preserves data, purges legacy tokens,
       idempotent. Full suite green at 323.
 
-### 1b — Durable enrichment queue  ← CURRENT
-Ingest fires a fire-and-forget daemon thread; a crash mid-enrichment silently
-loses the rescore. Stdlib-only.
-- [ ] `pending_enrichments` table (via a migration).
-- [ ] Single background worker claims rows, runs `enrich_and_rescore`, deletes
-      on success, backs off on failure; drains leftovers on startup.
-- [ ] Tests: enqueue→drain, restart-recovery, retry-on-failure.
+### 1b — Durable enrichment queue  ✅ DONE
+Ingest fired a fire-and-forget daemon thread; a crash mid-enrichment silently
+lost the rescore. Now durable, stdlib-only.
+- [x] `pending_enrichments` table (migration 5) + db queue helpers.
+- [x] `sift/core/enrichment.py`: single background worker claims due rows,
+      reconstructs each alert from its stored source + raw payload
+      (`normalize.reconstruct_alert`, preserving the source timestamp), runs
+      `enrich_and_rescore`, deletes on success, exponential-backoff retry to a
+      cap on failure. Started in `server.main()`; drains leftovers on startup.
+- [x] Ingest now enqueues instead of spawning a thread.
+- [x] `tests/test_enrichment_queue.py` (9 tests): enqueue→drain, reconstruction
+      fidelity, restart-recovery, retry/backoff, give-up-after-max, orphan
+      cleanup, worker lifecycle.
 
-### 1c — Structured logging & self-observability
+### 1c — Structured logging & self-observability  ← CURRENT
 - [ ] `sift/log.py` (stdlib `logging`), replace scattered `print(...)`.
 - [ ] `/healthz` reports pending-enrichment depth + a DB write-latency sample.
 

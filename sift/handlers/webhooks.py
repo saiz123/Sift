@@ -2,12 +2,11 @@
 
 import json
 import sys
-import threading
 
 import config
 import notify
 from ..storage import db
-from ..core.scorer import enrich_and_rescore, score_alert
+from ..core.scorer import score_alert
 from ..core.normalize import (
     normalize_crowdstrike,
     normalize_elastic,
@@ -55,9 +54,9 @@ def handle_ingest(h, normalize_fn):
     if verdict == "ESCALATE":
         notify.notify_escalation(alert_id, alert, score, receipt)
 
-    threading.Thread(
-        target=enrich_and_rescore, args=(alert_id, alert, verdict), daemon=True
-    ).start()
+    # Queue threat-intel enrichment for the background worker to pick up. Durable
+    # by design: if we crash before it runs, the row is retried on next startup.
+    db.enqueue_enrichment(alert_id, verdict)
 
     h._send_json(200, {
         "id": alert_id, "score": score, "verdict": verdict, "receipt": receipt,

@@ -4,6 +4,7 @@ from http.server import ThreadingHTTPServer
 
 import config
 from . import plugins
+from .core import enrichment
 from .storage import db
 from .routes import Handler, WEBHOOK_NORMALIZERS
 
@@ -12,6 +13,10 @@ def main():
     db.init_db()
     purged = db.purge_old_events(config.AUDIT_RETENTION_DAYS)
     plugins.load_plugins()
+    # Recover any enrichment rows left pending by a previous run, then start the
+    # background worker that drains the queue for the rest of this process.
+    pending = db.count_pending_enrichments()
+    _worker_thread, worker_stop = enrichment.start_worker()
     server = ThreadingHTTPServer((config.HOST, config.PORT), Handler)
     print("\n  sift is listening")
     print(f"  dashboard : http://{config.HOST}:{config.PORT}/")
@@ -35,6 +40,8 @@ def main():
         print("  WARNING: THEHIVE_URL is not https — API token will be sent in cleartext\n")
     if purged:
         print(f"  audit     : purged {purged} events older than {config.AUDIT_RETENTION_DAYS} days")
+    if pending:
+        print(f"  enrichment: {pending} alert(s) queued from a previous run — retrying")
     if not db.has_any_user():
         print("  AUTH: no users configured — run `python cli.py init-user` to add one")
     print("  Ctrl-C to stop\n")
@@ -42,4 +49,6 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         print("\n  stopped")
+    finally:
+        worker_stop.set()
         server.shutdown()

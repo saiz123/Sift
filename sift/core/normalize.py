@@ -24,6 +24,8 @@ Suricata "flow" event that isn't an alert) or a dict with these keys:
     raw             the untouched original payload
 """
 
+import json
+
 import config
 
 
@@ -614,3 +616,40 @@ def normalize_ocsf(raw):
         "timestamp": ts,
         "raw": raw,
     }
+
+
+# Source name (as set by each normaliser above) → its normaliser. Lets the
+# enrichment worker rebuild a normalised alert from a stored alert's source +
+# raw payload after a restart, without the original in-memory object.
+NORMALIZERS_BY_SOURCE = {
+    "wazuh": normalize_wazuh,
+    "suricata": normalize_suricata,
+    "elastic": normalize_elastic,
+    "guardduty": normalize_guardduty,
+    "m365": normalize_m365,
+    "crowdstrike": normalize_crowdstrike,
+    "osquery": normalize_osquery,
+    "ocsf": normalize_ocsf,
+    "generic": normalize_generic,
+}
+
+
+def reconstruct_alert(source, raw_json):
+    """Rebuild the flat alert dict from a stored alert's ``source`` and its raw
+    payload (a JSON string or already-parsed dict). Returns None if the source
+    is unknown or the payload no longer normalises — the caller treats that as
+    "nothing to enrich" rather than an error.
+    """
+    fn = NORMALIZERS_BY_SOURCE.get(source)
+    if fn is None:
+        return None
+    if isinstance(raw_json, str):
+        try:
+            raw = json.loads(raw_json)
+        except (ValueError, TypeError):
+            return None
+    else:
+        raw = raw_json
+    if not isinstance(raw, dict):
+        return None
+    return fn(raw)

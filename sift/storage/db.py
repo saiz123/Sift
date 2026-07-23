@@ -176,6 +176,21 @@ def _migration_004_sessions_last_seen(conn):
     _add_column_if_missing(conn, "sessions", "last_seen", "TEXT")
 
 
+def _migration_005_pending_enrichments(conn):
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS pending_enrichments (
+            alert_id        INTEGER PRIMARY KEY,
+            initial_verdict TEXT NOT NULL,
+            enqueued_at     TEXT NOT NULL,
+            attempts        INTEGER NOT NULL DEFAULT 0,
+            next_attempt_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_pending_due ON pending_enrichments(next_attempt_at);
+        """
+    )
+
+
 def _startup_hygiene(conn):
     """Cheap, idempotent invariants enforced on every startup (not one-time
     migrations). Sessions store sha256(token) — 64 lowercase hex chars; any row
@@ -195,6 +210,7 @@ MIGRATIONS = [
     (2, _migration_002_alert_columns),
     (3, _migration_003_user_columns),
     (4, _migration_004_sessions_last_seen),
+    (5, _migration_005_pending_enrichments),
 ]
 
 
@@ -1066,6 +1082,63 @@ def update_alert_score(alert_id, score, verdict, receipt):
             "UPDATE alerts SET score = ?, verdict = ?, receipt_json = ? WHERE id = ?",
             (score, verdict, json.dumps(receipt), alert_id),
         )
+
+
+# --- durable enrichment queue ---------------------------------------------
+# Ingest enqueues a row here instead of spawning a fire-and-forget thread, so a
+# crash mid-enrichment leaves the row for the next startup to retry rather than
+# silently losing the rescore. A single background worker drains it.
+
+def enqueue_enrichment(alert_id, initial_verdict):
+    """Queue an alert for background enrichment, due immediately. Re-enqueuing
+    the same alert resets its attempt count (idempotent by alert_id)."""
+    now = _now()
+    with _db() as conn:
+        conn.execute(
+            """
+            INSERT INTO pending_enrichments
+                (alert_id, initial_verdict, enqueued_at, attempts, next_attempt_at)
+            VALUES (?,?,?,0,?)
+            ON CONFLICT(alert_id) DO UPDATE SET
+                initial_verdict = excluded.initial_verdict,
+                enqueued_at     = excluded.enqueued_at,
+                attempts        = 0,
+                next_attempt_at = excluded.next_attempt_at
+            """,
+            (alert_id, initial_verdict, now, now),
+        )
+
+
+def claim_due_enrichments(limit, now=None):
+    """Pending rows whose next_attempt_at has arrived, oldest first."""
+    now = now or _now()
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT alert_id, initial_verdict, attempts FROM pending_enrichments "
+            "WHERE next_attempt_at <= ? ORDER BY enqueued_at LIMIT ?",
+            (now, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def delete_pending_enrichment(alert_id):
+    with _db() as conn:
+        conn.execute("DELETE FROM pending_enrichments WHERE alert_id = ?", (alert_id,))
+
+
+def reschedule_enrichment(alert_id, next_attempt_at):
+    """Bump the attempt count and defer the next try (failure backoff)."""
+    with _db() as conn:
+        conn.execute(
+            "UPDATE pending_enrichments SET attempts = attempts + 1, next_attempt_at = ? "
+            "WHERE alert_id = ?",
+            (next_attempt_at, alert_id),
+        )
+
+
+def count_pending_enrichments():
+    with _db() as conn:
+        return conn.execute("SELECT COUNT(*) AS c FROM pending_enrichments").fetchone()["c"]
 
 
 def cache_set(key, value):
