@@ -1,12 +1,14 @@
 """Webhook ingest handler and normalizer route table."""
 
 import json
-import sys
 
 import config
 import notify
 from ..storage import db
+from ..log import get_logger
 from ..core.scorer import score_alert
+
+log = get_logger("ingest")
 from ..core.normalize import (
     normalize_crowdstrike,
     normalize_elastic,
@@ -48,7 +50,7 @@ def handle_ingest(h, normalize_fn):
         score, verdict, receipt = score_alert(alert)
         alert_id = db.insert_alert(alert, score, verdict, receipt)
     except Exception as exc:
-        print(f"  [ingest] normalize/score/insert failed: {exc!r}", file=sys.stderr)
+        log.error("normalize/score/insert failed: %r", exc)
         return h._send_json(500, {"error": "ingest failed"})
 
     if verdict == "ESCALATE":

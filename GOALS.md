@@ -9,8 +9,8 @@ third-party dependencies on the default path, no AI-model dependency, no paid
 API, no ongoing cost, single-tenant by design. Optional self-hosted
 integrations (Postgres, TheHive, ServiceNow) are fine — never required.
 
-**Status:** Phases 0, 1a, 1b complete. Full suite green at 332.
-Next: Phase 1c (structured logging & self-observability).
+**Status:** Phase 1 complete (1a, 1b, 1c). Full suite green at 333.
+Reliability foundation done — next up is Phase 2 (v2.0 pluggable storage).
 
 ---
 
@@ -57,9 +57,13 @@ lost the rescore. Now durable, stdlib-only.
       fidelity, restart-recovery, retry/backoff, give-up-after-max, orphan
       cleanup, worker lifecycle.
 
-### 1c — Structured logging & self-observability  ← CURRENT
-- [ ] `sift/log.py` (stdlib `logging`), replace scattered `print(...)`.
-- [ ] `/healthz` reports pending-enrichment depth + a DB write-latency sample.
+### 1c — Structured logging & self-observability  ✅ DONE
+- [x] `sift/log.py` (stdlib `logging`, `SIFT_LOG_LEVEL`, own namespace/handler);
+      replaced all 17 scattered `print(..., file=sys.stderr)` diagnostics across
+      enrich, scorer, enrichment, ingest, plugins, notify. Startup banner and
+      request access logs stay on `print` (console UX, not diagnostics).
+- [x] `/healthz` now reports `pending_enrichments` depth + a `db_query_ms`
+      responsiveness sample (503/"degraded" if the DB read fails); tests added.
 
 ## Phase 2 — v2.0: pluggable storage / Postgres (major update)
 

@@ -5,6 +5,7 @@ import ipaddress
 import json
 import re
 import secrets as _secrets
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
@@ -175,7 +176,22 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
 
         if path == "/healthz":
-            return self._send_json(200, {"status": "ok"})
+            # A lightweight self-observability probe: the enrichment worker's
+            # backlog plus the round-trip latency of the query that measured it,
+            # as a sample of DB responsiveness. Both come from one cheap read.
+            started = time.monotonic()
+            try:
+                pending = db.count_pending_enrichments()
+                db_ok = True
+            except Exception:
+                pending = None
+                db_ok = False
+            db_query_ms = round((time.monotonic() - started) * 1000, 2)
+            return self._send_json(200 if db_ok else 503, {
+                "status": "ok" if db_ok else "degraded",
+                "pending_enrichments": pending,
+                "db_query_ms": db_query_ms,
+            })
 
         if path == "/login":
             no_users = not db.has_any_user()

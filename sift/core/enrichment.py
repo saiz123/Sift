@@ -15,12 +15,14 @@ so the rescore survives a crash. Still standard library only.
 """
 
 import datetime as dt
-import sys
 import threading
 
 from ..storage import db
+from ..log import get_logger
 from . import normalize
 from . import scorer
+
+log = get_logger("enrichment")
 
 # After this many failed attempts, drop the row rather than retry forever.
 MAX_ATTEMPTS = 5
@@ -55,12 +57,10 @@ def process_one(row):
     except Exception as exc:
         attempts = row["attempts"] + 1
         if attempts >= MAX_ATTEMPTS:
-            print(f"  [enrichment] alert #{alert_id} failed {attempts}x, giving up: {exc!r}",
-                  file=sys.stderr)
+            log.error("alert #%s failed %dx, giving up: %r", alert_id, attempts, exc)
             db.delete_pending_enrichment(alert_id)
         else:
-            print(f"  [enrichment] alert #{alert_id} attempt {attempts} failed, "
-                  f"will retry: {exc!r}", file=sys.stderr)
+            log.warning("alert #%s attempt %d failed, will retry: %r", alert_id, attempts, exc)
             db.reschedule_enrichment(alert_id, _backoff_next_attempt(row["attempts"]))
         return False
 
@@ -82,7 +82,7 @@ def run_worker(stop_event, poll_interval=1.0):
         try:
             drain_pending()
         except Exception as exc:
-            print(f"  [enrichment] worker pass failed: {exc!r}", file=sys.stderr)
+            log.error("worker pass failed: %r", exc)
         stop_event.wait(poll_interval)
 
 

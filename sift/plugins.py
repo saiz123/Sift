@@ -40,6 +40,9 @@ import os
 import sys
 
 import config
+from .log import get_logger
+
+log = get_logger("plugins")
 
 # Populated by load_plugins(). Signals run inside every alert's scoring pass;
 # actions run on every ESCALATE; normalizer routes are injected into the
@@ -132,7 +135,7 @@ def load_plugins(directory=None):
                 del _pending_normalizers[route]
             sys.modules.pop(module_name, None)
             FAILED.append((fname, f"{type(exc).__name__}: {exc}"))
-            print(f"  [plugins] skipped {fname}: {exc!r}", file=sys.stderr)
+            log.warning("skipped %s: %r", fname, exc)
 
     for route, fn in _pending_normalizers.items():
         WEBHOOK_NORMALIZERS[route] = fn
@@ -145,5 +148,4 @@ def run_actions(alert_id, alert, score, receipt):
         try:
             fn(alert_id, alert, score, receipt)
         except Exception as exc:
-            print(f"  [plugins] action {getattr(fn, '__name__', fn)!r} failed: {exc!r}",
-                  file=sys.stderr)
+            log.warning("action %r failed: %r", getattr(fn, "__name__", fn), exc)
