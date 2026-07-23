@@ -263,6 +263,16 @@ DB_PATH = os.environ.get("SIFT_DB", "sift.db")
 MAX_BODY_BYTES = 1 << 20  # 1 MB webhook body cap
 
 # ---------------------------------------------------------------------------
+# Storage backend. "sqlite" (default) keeps sift zero-dependency and
+# clone-and-run — the single-file DB at DB_PATH. "postgres" is opt-in for teams
+# whose alert volume outgrows single-file write contention; it needs a DSN in
+# SIFT_DB_DSN and the psycopg driver (imported only when selected, so the
+# default path never requires it).
+# ---------------------------------------------------------------------------
+STORAGE = os.environ.get("SIFT_STORAGE", "sqlite").strip().lower()
+DB_DSN = os.environ.get("SIFT_DB_DSN", "")
+
+# ---------------------------------------------------------------------------
 # Optional enrichment API keys. Leave unset and sift simply skips those
 # signals — it still works, just with less to go on. Set them via real
 # environment variables or a local .env file (KEY=value per line).

@@ -19,14 +19,30 @@ import sqlite3
 import datetime as dt
 
 import config
+from . import sqlite_backend
+
+# Registered storage backends. SQLite is always available; Postgres is imported
+# lazily (see get_backend) so its psycopg dependency never burdens the default.
+_BACKENDS = {sqlite_backend.NAME: sqlite_backend}
+
+
+def get_backend():
+    """Return the storage backend selected by config.STORAGE."""
+    name = getattr(config, "STORAGE", "sqlite")
+    if name == "postgres":
+        from . import postgres_backend
+        return postgres_backend
+    backend = _BACKENDS.get(name)
+    if backend is None:
+        raise ValueError(
+            f"Unknown SIFT_STORAGE backend {name!r}; expected 'sqlite' or 'postgres'."
+        )
+    return backend
 
 
 def connect():
-    conn = sqlite3.connect(config.DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
-    return conn
+    """Open a connection to the active storage backend."""
+    return get_backend().connect()
 
 
 @contextlib.contextmanager

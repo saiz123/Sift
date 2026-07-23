@@ -9,8 +9,12 @@ third-party dependencies on the default path, no AI-model dependency, no paid
 API, no ongoing cost, single-tenant by design. Optional self-hosted
 integrations (Postgres, TheHive, ServiceNow) are fine — never required.
 
-**Status:** Phase 1 complete (1a, 1b, 1c). Full suite green at 333.
-Reliability foundation done — next up is Phase 2 (v2.0 pluggable storage).
+**Status:** Phase 1 complete. Phase 2 started — 2.1 (backend seam) done.
+Full suite green at 340. Next: 2.2 (split SQL into the sqlite backend).
+
+**Note:** local commits could not be pushed — this session's network policy
+denies egress to github.com (proxy 403). The `reliability-foundation` branch is
+ready to push from an environment that allows it.
 
 ---
 
@@ -68,15 +72,28 @@ lost the rescore. Now durable, stdlib-only.
 ## Phase 2 — v2.0: pluggable storage / Postgres (major update)
 
 The one publicly-committed milestone. SQLite stays default; Postgres opt-in.
-- [ ] Extract the storage interface; make `db` a façade (keep 119 call sites
-      working unchanged).
-- [ ] Split SQL into `sift/storage/sqlite_backend.py`; keep policy
-      (Wilson/trust math) backend-agnostic.
-- [ ] `sift/storage/postgres_backend.py` behind `SIFT_STORAGE`/`SIFT_DB_DSN`;
-      `psycopg` imported lazily so the default path stays zero-dep.
-- [ ] Per-backend dialect hook in `run_migrations`.
-- [ ] Replace `BEGIN IMMEDIATE` writer-serialization with row-level locking on
-      Postgres.
+Done incrementally, each step keeping the suite green.
+
+### 2.1 — Backend seam + config  ✅ DONE
+- [x] `SIFT_STORAGE` (sqlite|postgres) + `SIFT_DB_DSN` config, documented in
+      `.env.example`.
+- [x] `sift/storage/sqlite_backend.py` owns `connect()` + placeholder style;
+      `db.connect()` delegates via `db.get_backend()`.
+- [x] `sift/storage/postgres_backend.py`: lazily imports `psycopg`, raises clear
+      errors (no DSN / driver missing / not-yet-ported) so the seam is honest
+      and the default path stays zero-dep.
+- [x] `tests/test_storage_backend.py` (7 tests): selection, unknown backend,
+      sqlite init, postgres stub error paths.
+
+### 2.2 — Split SQL from policy  ← NEXT
+- [ ] Move raw SQL behind the backend; keep business logic (Wilson/trust math)
+      backend-agnostic in the db façade. Parameterise queries through the
+      backend PLACEHOLDER. Independently valuable even if Postgres never ships.
+- [ ] Per-backend dialect hook in `run_migrations` (AUTOINCREMENT vs SERIAL…).
+
+### 2.3 — Postgres backend + concurrency
+- [ ] Implement the Postgres backend behind the interface.
+- [ ] Replace `BEGIN IMMEDIATE` writer-serialization with row-level locking.
 - [ ] Run the full suite against both backends; add a concurrency test.
 
 ## Phase 3 — Detection & data-source breadth (features)
