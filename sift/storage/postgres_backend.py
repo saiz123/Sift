@@ -11,8 +11,8 @@ until it lands, rather than half-working. SQLite remains fully supported.
 """
 
 NAME = "postgres"
-# PostgreSQL's DB-API paramstyle is "%s", vs SQLite's "?". db.py will consult
-# this once its queries are parameterised through the active backend.
+# PostgreSQL's DB-API paramstyle is "%s", vs SQLite's "?". Every query this
+# backend implements must use it; db.py passes no SQL text of its own.
 PLACEHOLDER = "%s"
 
 
@@ -30,5 +30,16 @@ def connect():
         ) from exc
     raise NotImplementedError(
         "The PostgreSQL backend is not yet available for general use. "
+        "Set SIFT_STORAGE=sqlite (the default) for now."
+    )
+
+
+def __getattr__(name):
+    """The full storage interface (the query functions sqlite_backend defines)
+    is not ported yet. Fail with the same clear message as connect() — not an
+    AttributeError — for any of them, including the few db.py consults before
+    opening a connection (scope_clause, alert_filters, MIGRATIONS)."""
+    raise NotImplementedError(
+        f"The PostgreSQL backend does not implement {name!r} yet. "
         "Set SIFT_STORAGE=sqlite (the default) for now."
     )

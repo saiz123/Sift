@@ -9,38 +9,9 @@ third-party dependencies on the default path, no AI-model dependency, no paid
 API, no ongoing cost, single-tenant by design. Optional self-hosted
 integrations (Postgres, TheHive, ServiceNow) are fine — never required.
 
-**Status:** Phase 1 complete. Phase 2 started — 2.1 (backend seam) done.
-Full suite green at 340. Next: 2.2 (split SQL into the sqlite backend).
-
-**Note:** local commits could not be pushed — this session's network policy
-denies egress to github.com (proxy 403). The `reliability-foundation` branch is
-ready to push from an environment that allows it.
-
-### Resuming this work in the Claude Code CLI
-
-The 4 commits live on branch `reliability-foundation` and were delivered as a
-self-contained git bundle (`sift-reliability-foundation.bundle`). On your
-machine, from inside your local Sift clone:
-
-```bash
-# 1. Import the branch from the bundle
-git fetch /path/to/sift-reliability-foundation.bundle \
-    reliability-foundation:reliability-foundation
-git checkout reliability-foundation
-
-# 2. Sanity-check (should be 340 tests, OK)
-python -m unittest discover -s tests
-
-# 3. Push and open a PR
-git push -u origin reliability-foundation
-```
-
-Then continue the roadmap at **Phase 2.2** (split SQL from policy) below.
-Commits included:
-- Add test coverage, migration framework, and engineering goal file
-- Add durable enrichment queue (Phase 1b)
-- Add structured logging and /healthz observability (Phase 1c)
-- Add storage backend seam for pluggable storage (Phase 2.1)
+**Status:** Phase 1 complete. Phase 2 in progress — 2.1 (backend seam) and
+2.2 (split SQL from policy) done. Full suite green at 340. Next: 2.3
+(implement the Postgres backend behind the interface).
 
 ---
 
@@ -111,13 +82,26 @@ Done incrementally, each step keeping the suite green.
 - [x] `tests/test_storage_backend.py` (7 tests): selection, unknown backend,
       sqlite init, postgres stub error paths.
 
-### 2.2 — Split SQL from policy  ← NEXT
-- [ ] Move raw SQL behind the backend; keep business logic (Wilson/trust math)
-      backend-agnostic in the db façade. Parameterise queries through the
-      backend PLACEHOLDER. Independently valuable even if Postgres never ships.
-- [ ] Per-backend dialect hook in `run_migrations` (AUTOINCREMENT vs SERIAL…).
+### 2.2 — Split SQL from policy  ✅ DONE
+- [x] Moved every raw SQL statement out of `sift/storage/db.py` into
+      `sqlite_backend.py` (schema/migrations, audit log, alerts + scope/filter
+      clause building, assignment, scopes, analyst stats + learning loop,
+      snooze/history signals, case correlation, metrics, enrichment cache +
+      queue, authentication). db.py keeps the policy: Wilson/trust math,
+      verdict/overturn semantics, window computation, JSON marshaling,
+      password/token crypto, audit-never-breaks-ingest.
+- [x] Per-backend migrations: the ordered `MIGRATIONS` list (with its
+      dialect-specific DDL) lives in the backend; `db.run_migrations()` keeps
+      the version-ledger policy and resolves the active backend's list, so
+      Postgres DDL (SERIAL vs AUTOINCREMENT…) slots in at this boundary.
+- [x] `record_feedback`'s writer serialization is now
+      `backend.begin_write_transaction()` (SQLite: BEGIN IMMEDIATE) — the
+      hook Postgres will replace with row-level locking in 2.3.
+- [x] `postgres_backend` raises a clear NotImplementedError for every
+      unported interface function (module `__getattr__`), never a bare
+      AttributeError. Full suite green at 340.
 
-### 2.3 — Postgres backend + concurrency
+### 2.3 — Postgres backend + concurrency  ← NEXT
 - [ ] Implement the Postgres backend behind the interface.
 - [ ] Replace `BEGIN IMMEDIATE` writer-serialization with row-level locking.
 - [ ] Run the full suite against both backends; add a concurrency test.
