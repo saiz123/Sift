@@ -1,0 +1,133 @@
+# sift — Engineering Goals
+
+A living checklist of what we're building next and why. Ordered by dependency
+and risk. Check items off as they land; keep the "Status" line current. The
+full rationale lives alongside each phase.
+
+**Constraints (non-negotiable, apply to every goal below):** zero required
+third-party dependencies on the default path, no AI-model dependency, no paid
+API, no ongoing cost, single-tenant by design. Optional self-hosted
+integrations (Postgres, TheHive, ServiceNow) are fine — never required.
+
+**Status:** Phase 1 complete. Phase 2 in progress — 2.1 (backend seam) and
+2.2 (split SQL from policy) done. Full suite green at 340. Next: 2.3
+(implement the Postgres backend behind the interface).
+
+---
+
+## Phase 0 — Test-coverage foundation ✅ DONE
+
+Closed the three coverage gaps that made later refactors risky.
+
+- [x] `tests/test_enrich.py` — enrich.py had zero tests (AbuseIPDB/VirusTotal
+      parsing, cache TTL, threat-feed refresh/fallback, local blocklist).
+- [x] Direct normalizer tests: Elastic, GuardDuty, M365, CrowdStrike, osquery,
+      generic (previously only exercised indirectly via the eval sample).
+- [x] `tests/test_ui_pages.py` — rendering paths (dashboard, alert detail,
+      cases, metrics, /me, /users, /audit, /account, /login) had no coverage.
+- [x] Full suite green: 314 tests.
+
+## Phase 1 — Reliability foundation (in progress)
+
+Prerequisites and de-riskers for the v2.0 storage rewrite.
+
+### 1a — Numbered migration framework  ✅ DONE
+`init_db()` had accreted ad-hoc `ALTER TABLE ADD COLUMN` checks that couldn't
+express Postgres DDL and blocked Phase 2.
+- [x] `schema_migrations(version, applied_at)` table.
+- [x] Ordered `MIGRATIONS` list; `run_migrations()` applies unrecorded
+      versions in order, each committed on its own, idempotently.
+- [x] Folded the current schema into migration 1; historical `ADD COLUMN`s into
+      numbered follow-ups (behavior-preserving on existing DBs). Split the
+      every-boot session-token purge into `_startup_hygiene()`.
+- [x] `tests/test_migrations.py` (9 tests): fresh DB reaches head; a
+      pre-framework DB upgrades cleanly, preserves data, purges legacy tokens,
+      idempotent. Full suite green at 323.
+
+### 1b — Durable enrichment queue  ✅ DONE
+Ingest fired a fire-and-forget daemon thread; a crash mid-enrichment silently
+lost the rescore. Now durable, stdlib-only.
+- [x] `pending_enrichments` table (migration 5) + db queue helpers.
+- [x] `sift/core/enrichment.py`: single background worker claims due rows,
+      reconstructs each alert from its stored source + raw payload
+      (`normalize.reconstruct_alert`, preserving the source timestamp), runs
+      `enrich_and_rescore`, deletes on success, exponential-backoff retry to a
+      cap on failure. Started in `server.main()`; drains leftovers on startup.
+- [x] Ingest now enqueues instead of spawning a thread.
+- [x] `tests/test_enrichment_queue.py` (9 tests): enqueue→drain, reconstruction
+      fidelity, restart-recovery, retry/backoff, give-up-after-max, orphan
+      cleanup, worker lifecycle.
+
+### 1c — Structured logging & self-observability  ✅ DONE
+- [x] `sift/log.py` (stdlib `logging`, `SIFT_LOG_LEVEL`, own namespace/handler);
+      replaced all 17 scattered `print(..., file=sys.stderr)` diagnostics across
+      enrich, scorer, enrichment, ingest, plugins, notify. Startup banner and
+      request access logs stay on `print` (console UX, not diagnostics).
+- [x] `/healthz` now reports `pending_enrichments` depth + a `db_query_ms`
+      responsiveness sample (503/"degraded" if the DB read fails); tests added.
+
+## Phase 2 — v2.0: pluggable storage / Postgres (major update)
+
+The one publicly-committed milestone. SQLite stays default; Postgres opt-in.
+Done incrementally, each step keeping the suite green.
+
+### 2.1 — Backend seam + config  ✅ DONE
+- [x] `SIFT_STORAGE` (sqlite|postgres) + `SIFT_DB_DSN` config, documented in
+      `.env.example`.
+- [x] `sift/storage/sqlite_backend.py` owns `connect()` + placeholder style;
+      `db.connect()` delegates via `db.get_backend()`.
+- [x] `sift/storage/postgres_backend.py`: lazily imports `psycopg`, raises clear
+      errors (no DSN / driver missing / not-yet-ported) so the seam is honest
+      and the default path stays zero-dep.
+- [x] `tests/test_storage_backend.py` (7 tests): selection, unknown backend,
+      sqlite init, postgres stub error paths.
+
+### 2.2 — Split SQL from policy  ✅ DONE
+- [x] Moved every raw SQL statement out of `sift/storage/db.py` into
+      `sqlite_backend.py` (schema/migrations, audit log, alerts + scope/filter
+      clause building, assignment, scopes, analyst stats + learning loop,
+      snooze/history signals, case correlation, metrics, enrichment cache +
+      queue, authentication). db.py keeps the policy: Wilson/trust math,
+      verdict/overturn semantics, window computation, JSON marshaling,
+      password/token crypto, audit-never-breaks-ingest.
+- [x] Per-backend migrations: the ordered `MIGRATIONS` list (with its
+      dialect-specific DDL) lives in the backend; `db.run_migrations()` keeps
+      the version-ledger policy and resolves the active backend's list, so
+      Postgres DDL (SERIAL vs AUTOINCREMENT…) slots in at this boundary.
+- [x] `record_feedback`'s writer serialization is now
+      `backend.begin_write_transaction()` (SQLite: BEGIN IMMEDIATE) — the
+      hook Postgres will replace with row-level locking in 2.3.
+- [x] `postgres_backend` raises a clear NotImplementedError for every
+      unported interface function (module `__getattr__`), never a bare
+      AttributeError. Full suite green at 340.
+
+### 2.3 — Postgres backend + concurrency  ← NEXT
+- [ ] Implement the Postgres backend behind the interface.
+- [ ] Replace `BEGIN IMMEDIATE` writer-serialization with row-level locking.
+- [ ] Run the full suite against both backends; add a concurrency test.
+
+## Phase 3 — Detection & data-source breadth (features)
+
+- [ ] New normalizers: Sentinel/Azure Monitor, Google SecOps, Zeek, Sysmon,
+      Palo Alto/Fortinet (each: `normalize_*` fn + route + sample + tests).
+- [ ] New stdlib scoring signals: DNS-tunneling entropy, LOLBin keywords,
+      process-lineage anomaly, refined impossible-travel.
+- [ ] Grow `eval/labeled_sample.jsonl`; wire `cli.py eval` into CI as a
+      precision/recall gate.
+- [ ] Expand the ATT&CK keyword table.
+
+## Phase 4 — Team workflow & UX (features)
+
+- [ ] Saved filters / named dashboard views per user.
+- [ ] Case-level triage (verdict/notes/assignment as a unit).
+- [ ] Digest + `smtplib` email notification channels.
+- [ ] Bulk reassign / bulk snooze-with-reason / CSV export.
+
+---
+
+## Sequencing
+
+```
+Phase 1 ──► Phase 2      (1a migrations gate Postgres DDL)
+Phase 3, Phase 4         independent of storage; can run in parallel
+```

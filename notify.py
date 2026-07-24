@@ -14,12 +14,14 @@ endpoint never delays or breaks alert ingestion.
 
 import base64
 import json
-import sys
 import threading
 import urllib.error
 import urllib.request
 
 import config
+from sift.log import get_logger
+
+log = get_logger("notify")
 
 
 def _log_outcome(alert_id, destination, success, detail=""):
@@ -44,10 +46,9 @@ def notify_escalation(alert_id, alert, score, receipt):
         ).start()
     if config.SERVICENOW_INSTANCE and config.SERVICENOW_USER and config.SERVICENOW_PASSWORD:
         if not config.SERVICENOW_INSTANCE.startswith("https://"):
-            print(
-                "  [notify] ServiceNow: SERVICENOW_INSTANCE is not https — "
-                "refusing to send Basic credentials over plain HTTP",
-                file=sys.stderr,
+            log.warning(
+                "ServiceNow: SERVICENOW_INSTANCE is not https — "
+                "refusing to send Basic credentials over plain HTTP"
             )
             _log_outcome(alert_id, "servicenow", False, "non-HTTPS instance rejected")
             return
@@ -89,7 +90,7 @@ def _post_chat(alert_id, url, text):
         urllib.request.urlopen(req, timeout=5)
         _log_outcome(alert_id, "chat", True)
     except Exception as exc:
-        print(f"  [notify] chat webhook failed: {exc!r}", file=sys.stderr)
+        log.warning("chat webhook failed: %r", exc)
         _log_outcome(alert_id, "chat", False, str(exc))
 
 
@@ -119,7 +120,7 @@ def _thehive_description(alert_id, alert, score, receipt):
 
 def _post_thehive(alert_id, alert, score, receipt):
     if not config.THEHIVE_URL.startswith("https://"):
-        print("  [notify] warning: THEHIVE_URL is not https — API token sent in cleartext", file=sys.stderr)
+        log.warning("THEHIVE_URL is not https — API token sent in cleartext")
     tags = ["sift"]
     if alert.get("source"):
         tags.append(f"source:{alert['source']}")
@@ -149,7 +150,7 @@ def _post_thehive(alert_id, alert, score, receipt):
         urllib.request.urlopen(req, timeout=5)
         _log_outcome(alert_id, "thehive", True)
     except Exception as exc:
-        print(f"  [notify] TheHive create-alert failed: {exc!r}", file=sys.stderr)
+        log.warning("TheHive create-alert failed: %r", exc)
         _log_outcome(alert_id, "thehive", False, str(exc))
 
 
@@ -188,4 +189,4 @@ def _post_servicenow(alert_id, alert, score, receipt):
     try:
         urllib.request.urlopen(req, timeout=5)
     except Exception as exc:
-        print(f"  [notify] ServiceNow incident creation failed: {exc!r}", file=sys.stderr)
+        log.warning("ServiceNow incident creation failed: %r", exc)

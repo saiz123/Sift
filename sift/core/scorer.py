@@ -10,13 +10,15 @@ verdict. The receipt it returns is the full, ordered list of line items — the
 
 import datetime as dt
 import re
-import sys
 
 import config
 from .. import plugins
 from ..storage import db
+from ..log import get_logger
 from . import attack, enrich
 from .checks import ALL_CHECKS
+
+log = get_logger("scorer")
 
 
 def _parse_hour(timestamp):
@@ -86,7 +88,7 @@ def _run_checks(alert, ctx):
         try:
             line = check(alert, ctx)
         except Exception as exc:
-            print(f"  [scorer] {check.__name__} raised {exc!r}", file=sys.stderr)
+            log.warning("%s raised %r", check.__name__, exc)
             continue
         if line:
             receipt.append(line)
@@ -113,7 +115,7 @@ def score_alert(alert):
     try:
         alert["attack"] = attack.map_techniques(alert)
     except Exception as exc:
-        print(f"  [scorer] attack tagging failed: {exc!r}", file=sys.stderr)
+        log.warning("attack tagging failed: %r", exc)
         alert["attack"] = []
     return score, decide(score), receipt
 
@@ -138,4 +140,4 @@ def enrich_and_rescore(alert_id, alert, initial_verdict):
             import notify
             notify.notify_escalation(alert_id, alert, score, receipt)
     except Exception as exc:
-        print(f"  [scorer] enrich_and_rescore #{alert_id} failed: {exc!r}", file=sys.stderr)
+        log.error("enrich_and_rescore #%s failed: %r", alert_id, exc)

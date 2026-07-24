@@ -170,6 +170,25 @@ class TestWebhookIngest(unittest.TestCase):
         with urllib.request.urlopen(req, timeout=5) as resp:
             result = json.loads(resp.read())
         self.assertEqual(result["status"], "ok")
+        # self-observability fields
+        self.assertIn("pending_enrichments", result)
+        self.assertIsInstance(result["pending_enrichments"], int)
+        self.assertGreaterEqual(result["pending_enrichments"], 0)
+        self.assertIn("db_query_ms", result)
+        self.assertIsInstance(result["db_query_ms"], (int, float))
+
+    def test_healthz_reports_enrichment_backlog(self):
+        # No worker runs in this test server, so an ingest leaves a pending row
+        # that /healthz should surface.
+        before = json.loads(urllib.request.urlopen(
+            f"http://127.0.0.1:{self.port}/healthz", timeout=5).read())["pending_enrichments"]
+        _post(self.port, "/webhook/wazuh", {
+            "rule": {"id": "77777", "level": 10, "description": "probe"},
+            "agent": {"name": "host-hc"},
+        })
+        after = json.loads(urllib.request.urlopen(
+            f"http://127.0.0.1:{self.port}/healthz", timeout=5).read())["pending_enrichments"]
+        self.assertEqual(after, before + 1)
 
     def test_unknown_route_404(self):
         with self.assertRaises(urllib.error.HTTPError) as ctx:

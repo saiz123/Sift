@@ -23,12 +23,14 @@ again before it's due to be refreshed.
 import datetime as dt
 import ipaddress
 import json
-import sys
 import urllib.request
 import urllib.parse
 
 import config
 from ..storage import db
+from ..log import get_logger
+
+log = get_logger("enrich")
 
 TIMEOUT_SECONDS = 6
 
@@ -71,7 +73,7 @@ def check_ip(ip):
             "reports": int(data.get("totalReports", 0)),
         }
     except Exception as exc:
-        print(f"  [enrich] AbuseIPDB lookup for {ip} failed: {exc!r}", file=sys.stderr)
+        log.warning("AbuseIPDB lookup for %s failed: %r", ip, exc)
         db.cache_set(f"neg:{cache_key}", {"_negative": True})
         return None
 
@@ -125,7 +127,7 @@ def _feed_ip_set(name, url):
     try:
         ips = _parse_ip_list(_fetch_lines(url))
     except Exception as exc:
-        print(f"  [enrich] threat feed '{name}' fetch failed: {exc!r}", file=sys.stderr)
+        log.warning("threat feed '%s' fetch failed: %r", name, exc)
         return set(cached["ips"]) if cached else set()
 
     db.cache_set(cache_key, {
@@ -198,7 +200,7 @@ def check_hash(file_hash):
         total = sum(int(v) for v in stats.values()) if stats else 0
         result = {"malicious": malicious, "total": total}
     except Exception as exc:
-        print(f"  [enrich] VirusTotal lookup for {file_hash} failed: {exc!r}", file=sys.stderr)
+        log.warning("VirusTotal lookup for %s failed: %r", file_hash, exc)
         db.cache_set(f"neg:{cache_key}", {"_negative": True})
         return None
 
