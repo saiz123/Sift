@@ -674,6 +674,72 @@ def normalize_azure_monitor(raw):
     }
 
 
+# Google SecOps (Chronicle) detection severity → sift 0-15 scale. Not every
+# detection carries this field; see normalize_google_secops.
+_GOOGLE_SECOPS_SEVERITY_LEVELS = {
+    "critical": 15,
+    "high": 12,
+    "medium": 8,
+    "low": 4,
+    "informational": 1,
+}
+
+
+def _secops_detection_field(fields, key):
+    """Look up a value by key in Chronicle's detectionFields — a list of
+    {"key": ..., "value": ...} pairs rather than a plain dict."""
+    if not isinstance(fields, list):
+        return None
+    for f in fields:
+        if isinstance(f, dict) and f.get("key") == key:
+            return f.get("value")
+    return None
+
+
+def normalize_google_secops(raw):
+    """
+    Turn a Google Security Operations (Chronicle) rule-detection webhook into
+    sift's flat shape.
+
+    Chronicle detections don't consistently carry a top-level severity field;
+    when absent this defaults to level 8 — a documented gap, since most
+    detections still carry enough rule context to be worth triaging. Returns
+    None unless the payload carries the RULE_DETECTION marker with a non-empty
+    detection list.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if raw.get("type") != "RULE_DETECTION" or not isinstance(raw.get("detection"), list):
+        return None
+    if not raw["detection"] or not isinstance(raw["detection"][0], dict):
+        return None
+    detection = raw["detection"][0]
+
+    severity_name = str(detection.get("severity") or "").lower()
+    if severity_name in _GOOGLE_SECOPS_SEVERITY_LEVELS:
+        level = _GOOGLE_SECOPS_SEVERITY_LEVELS[severity_name]
+        severity_detail = f"Google SecOps severity '{severity_name}' -> level {level} of 15"
+    else:
+        level = 8
+        severity_detail = "Google SecOps detection carried no severity; defaulted to level 8 of 15"
+
+    fields = detection.get("detectionFields")
+
+    return {
+        "source": "google_secops",
+        "rule_id": _to_str(detection.get("ruleId")),
+        "rule_desc": _to_str(_first(detection.get("ruleName"), detection.get("description"))),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": _to_str(_secops_detection_field(fields, "principal_ip")),
+        "src_user": _to_str(_secops_detection_field(fields, "principal_user_userid")),
+        "target": _to_str(_secops_detection_field(fields, "target_hostname")),
+        "file_hash": _to_str(_secops_detection_field(fields, "target_file_sha256")),
+        "timestamp": raw.get("detectionTime") or raw.get("createdTime"),
+        "raw": raw,
+    }
+
+
 # Source name (as set by each normaliser above) → its normaliser. Lets the
 # enrichment worker rebuild a normalised alert from a stored alert's source +
 # raw payload after a restart, without the original in-memory object.
@@ -687,6 +753,7 @@ NORMALIZERS_BY_SOURCE = {
     "osquery": normalize_osquery,
     "ocsf": normalize_ocsf,
     "azure_monitor": normalize_azure_monitor,
+    "google_secops": normalize_google_secops,
     "generic": normalize_generic,
 }
 

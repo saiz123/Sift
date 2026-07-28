@@ -33,6 +33,8 @@ def _guess_endpoint(raw):
         return "/webhook/ocsf"
     if raw.get("schemaId") == "azureMonitorCommonAlertSchema":
         return "/webhook/azure_monitor"
+    if raw.get("type") == "RULE_DETECTION" and "detection" in raw:
+        return "/webhook/google_secops"
     if "schemaVersion" in raw and "type" in raw and "severity" in raw:
         return "/webhook/guardduty"
     if "vendorInformation" in raw or "azureTenantId" in raw:
