@@ -578,7 +578,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-430 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
+437 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 

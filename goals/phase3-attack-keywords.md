@@ -31,9 +31,26 @@ native > `ATTACK_RULE_MAP` > keyword.
 
 ## Chunk order
 
-- [ ] New `KEYWORD_TECHNIQUES` entries (table above)
-- [ ] Google SecOps native-ID branch in `_native_techniques()`
-- [ ] `tests/test_attack_metrics.py` cases for both
+- [x] New `KEYWORD_TECHNIQUES` entries. Correction from the original table
+      above: "sql injection"/"web attack"/"command and control"/"beacon"/
+      "webshell"/"web shell" already existed before Phase 3 (discovered via
+      T1.5's smoke test) — dropped as redundant. Also swapped "address scan"
+      for "scanned": Zeek's actual `Scan::Address_Scan` notice text
+      ("...scanned at least 15 unique hosts on port 445/tcp...") doesn't
+      contain the literal phrase "port scan"/"address scan", so "scanned"
+      gives real coverage where the planned phrase wouldn't have matched.
+      Final set: mshta->T1218.005, regsvr32->T1218.010, rundll32->T1218.011,
+      bitsadmin/bits job->T1197, certutil->T1105, dns tunnel(ing)->T1071.004,
+      createremotethread/process hollowing->T1055, scanned->T1046. New
+      TECHNIQUE_NAMES entries for T1218.005/.010/.011, T1197, T1071.004.
+- [x] Google SecOps native-ID branch in `_native_techniques()` — handles both
+      a bare technique-ID string and a `{"key":..., "value":...}` pair in
+      `detection[].ruleLabels` (Chronicle's exact shape isn't standardized;
+      unrelated labels are silently dropped by the existing ID-format check).
+- [x] `tests/test_attack_metrics.py` — 7 new tests (6 keyword cases including
+      the Zeek-realistic "scanned" text, 3 Google SecOps native-ID cases).
+
+This completes Track 4 and Phase 3 overall. Full suite green at 437.
 
 ## Verification
 

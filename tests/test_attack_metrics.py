@@ -71,6 +71,58 @@ class TestAttackTagging(unittest.TestCase):
         tags = attack.map_techniques(alert)
         self.assertEqual(tags, [{"id": "T9999", "name": ""}])
 
+    def test_lolbin_keyword_fallback(self):
+        cases = [
+            ("mshta.exe executed a remote script via mshta", "T1218.005"),
+            ("regsvr32 used to bypass application whitelisting", "T1218.010"),
+            ("rundll32 invoked with a suspicious DLL path", "T1218.011"),
+            ("bitsadmin used to download a payload", "T1197"),
+            ("attacker used a bits job to persist", "T1197"),
+            ("certutil used to decode a base64 payload", "T1105"),
+        ]
+        for desc, expected_id in cases:
+            with self.subTest(desc=desc):
+                alert = self._alert(rule_desc=desc)
+                ids = {t["id"] for t in attack.map_techniques(alert)}
+                self.assertIn(expected_id, ids)
+
+    def test_dns_tunneling_keyword_fallback(self):
+        alert = self._alert(rule_desc="Possible DNS tunneling detected on this host")
+        ids = {t["id"] for t in attack.map_techniques(alert)}
+        self.assertIn("T1071.004", ids)
+
+    def test_process_injection_variant_keywords(self):
+        for desc in ("CreateRemoteThread call observed", "process hollowing detected"):
+            with self.subTest(desc=desc):
+                alert = self._alert(rule_desc=desc)
+                ids = {t["id"] for t in attack.map_techniques(alert)}
+                self.assertIn("T1055", ids)
+
+    def test_scanned_keyword_fallback(self):
+        # The exact phrasing Zeek's Scan::Address_Scan notice produces —
+        # doesn't contain the literal phrase "port scan".
+        alert = self._alert(
+            rule_desc="192.168.4.129 scanned at least 15 unique hosts on port 445/tcp"
+        )
+        ids = {t["id"] for t in attack.map_techniques(alert)}
+        self.assertIn("T1046", ids)
+
+    def test_google_secops_native_technique_string_label(self):
+        alert = self._alert(raw={"detection": [{"ruleLabels": ["T1110"]}]})
+        self.assertEqual(attack.map_techniques(alert)[0]["id"], "T1110")
+
+    def test_google_secops_native_technique_key_value_label(self):
+        alert = self._alert(raw={
+            "detection": [{"ruleLabels": [{"key": "mitre_technique_id", "value": "T1003"}]}]
+        })
+        self.assertEqual(attack.map_techniques(alert)[0]["id"], "T1003")
+
+    def test_google_secops_unrelated_labels_ignored(self):
+        alert = self._alert(raw={
+            "detection": [{"ruleLabels": [{"key": "environment", "value": "prod"}]}]
+        })
+        self.assertEqual(attack.map_techniques(alert), [])
+
 
 class TestMetricsQueries(unittest.TestCase):
 
