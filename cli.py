@@ -31,6 +31,8 @@ def _guess_endpoint(raw):
         return "/webhook/osquery"
     if "class_uid" in raw and "severity_id" in raw:
         return "/webhook/ocsf"
+    if raw.get("schemaId") == "azureMonitorCommonAlertSchema":
+        return "/webhook/azure_monitor"
     if "schemaVersion" in raw and "type" in raw and "severity" in raw:
         return "/webhook/guardduty"
     if "vendorInformation" in raw or "azureTenantId" in raw:

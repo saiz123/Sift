@@ -10,6 +10,7 @@ from ..core.scorer import score_alert
 
 log = get_logger("ingest")
 from ..core.normalize import (
+    normalize_azure_monitor,
     normalize_crowdstrike,
     normalize_elastic,
     normalize_generic,
@@ -30,6 +31,7 @@ WEBHOOK_NORMALIZERS = {
     "/webhook/crowdstrike":  normalize_crowdstrike,
     "/webhook/osquery":      normalize_osquery,
     "/webhook/ocsf":         normalize_ocsf,
+    "/webhook/azure_monitor": normalize_azure_monitor,
     "/webhook/generic":      normalize_generic,
 }
 

@@ -618,6 +618,62 @@ def normalize_ocsf(raw):
     }
 
 
+# Azure Monitor common alert schema severity ("Sev0" critical .. "Sev4" verbose)
+# → sift 0-15 scale.
+_AZURE_MONITOR_SEVERITY_LEVELS = {
+    "sev0": 15,
+    "sev1": 12,
+    "sev2": 8,
+    "sev3": 4,
+    "sev4": 1,
+}
+
+
+def normalize_azure_monitor(raw):
+    """
+    Turn an Azure Monitor common alert schema payload — the Action-Group-webhook
+    format used by KQL-based scheduled analytics rules (Azure Monitor, and
+    Sentinel analytics rules that fire through Azure Monitor rather than the
+    Microsoft Graph Security API) — into sift's flat shape.
+
+    Distinct from Sentinel *incidents* delivered via the Graph Security API,
+    which already normalise through normalize_m365. Returns None unless the
+    payload carries the common-schema marker.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if raw.get("schemaId") != "azureMonitorCommonAlertSchema":
+        return None
+
+    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+    essentials = data.get("essentials") if isinstance(data.get("essentials"), dict) else {}
+    alert_context = data.get("alertContext") if isinstance(data.get("alertContext"), dict) else {}
+
+    severity_name = str(essentials.get("severity") or "").lower()
+    level = _AZURE_MONITOR_SEVERITY_LEVELS.get(severity_name, 0)
+    severity_detail = (
+        f"Azure Monitor severity '{essentials.get('severity')}' -> level {level} of 15"
+        if severity_name else "Azure Monitor alert carried no severity"
+    )
+
+    targets = essentials.get("alertTargetIDs")
+    target = targets[0] if isinstance(targets, list) and targets else None
+
+    return {
+        "source": "azure_monitor",
+        "rule_id": _to_str(essentials.get("alertId")),
+        "rule_desc": _to_str(_first(essentials.get("alertRule"), alert_context.get("description"))),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": None,
+        "src_user": None,
+        "target": _to_str(target),
+        "file_hash": None,
+        "timestamp": raw.get("timestamp") or essentials.get("firedDateTime"),
+        "raw": raw,
+    }
+
+
 # Source name (as set by each normaliser above) → its normaliser. Lets the
 # enrichment worker rebuild a normalised alert from a stored alert's source +
 # raw payload after a restart, without the original in-memory object.
@@ -630,6 +686,7 @@ NORMALIZERS_BY_SOURCE = {
     "crowdstrike": normalize_crowdstrike,
     "osquery": normalize_osquery,
     "ocsf": normalize_ocsf,
+    "azure_monitor": normalize_azure_monitor,
     "generic": normalize_generic,
 }
 

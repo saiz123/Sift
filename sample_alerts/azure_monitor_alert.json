@@ -1,0 +1,31 @@
+{
+  "schemaId": "azureMonitorCommonAlertSchema",
+  "data": {
+    "essentials": {
+      "alertId": "/subscriptions/xxxx/providers/Microsoft.AlertsManagement/alerts/8c7e1a2b-...",
+      "alertRule": "Suspicious sign-in activity detected",
+      "severity": "Sev1",
+      "signalType": "Log",
+      "monitorCondition": "Fired",
+      "monitoringService": "Log Alerts V2",
+      "alertTargetIDs": [
+        "/subscriptions/xxxx/resourcegroups/prod-rg/providers/microsoft.compute/virtualmachines/web01"
+      ],
+      "originAlertId": "8c7e1a2b-0000-0000-0000-000000000000",
+      "firedDateTime": "2026-07-28T09:15:00.000Z",
+      "description": "Sign-in from an unfamiliar location flagged by a scheduled analytics rule."
+    },
+    "alertContext": {
+      "condition": {
+        "allOf": [
+          {
+            "metricName": "SigninLogs",
+            "operator": "GreaterThan",
+            "threshold": "0",
+            "timeAggregation": "Count"
+          }
+        ]
+      }
+    }
+  }
+}
