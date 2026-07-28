@@ -19,6 +19,7 @@ from ..core.normalize import (
     normalize_m365,
     normalize_ocsf,
     normalize_osquery,
+    normalize_paloalto,
     normalize_suricata,
     normalize_sysmon,
     normalize_wazuh,
@@ -38,6 +39,7 @@ WEBHOOK_NORMALIZERS = {
     "/webhook/google_secops": normalize_google_secops,
     "/webhook/zeek":         normalize_zeek,
     "/webhook/sysmon":       normalize_sysmon,
+    "/webhook/paloalto":     normalize_paloalto,
     "/webhook/generic":      normalize_generic,
 }
 

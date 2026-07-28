@@ -887,6 +887,54 @@ def normalize_sysmon(raw):
     }
 
 
+# PAN-OS THREAT log severity → sift 0-15 scale.
+_PALOALTO_SEVERITY_LEVELS = {
+    "critical": 15,
+    "high": 12,
+    "medium": 8,
+    "low": 4,
+    "informational": 1,
+}
+
+
+def normalize_paloalto(raw):
+    """
+    Turn a Palo Alto Networks PAN-OS THREAT log entry (JSON export via a log
+    forwarding profile) into sift's flat shape.
+
+    Returns None unless the payload's type is "THREAT" — traffic/system/config
+    log types carry no threat signal and would just add noise.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if raw.get("type") != "THREAT":
+        return None
+
+    severity_name = str(raw.get("severity") or "").lower()
+    level = _PALOALTO_SEVERITY_LEVELS.get(severity_name, 0)
+    severity_detail = (
+        f"Palo Alto severity '{severity_name}' -> level {level} of 15"
+        if severity_name else "Palo Alto alert carried no severity"
+    )
+
+    threat_id = _first(raw.get("threatid"), raw.get("threat_id"))
+    threat_name = _first(raw.get("threat-name"), raw.get("threat_name"), raw.get("threatname"))
+
+    return {
+        "source": "paloalto",
+        "rule_id": _to_str(_first(threat_id, raw.get("rule"))),
+        "rule_desc": _to_str(_first(threat_name, raw.get("rule"))),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": _to_str(raw.get("src")),
+        "src_user": _to_str(raw.get("srcuser")),
+        "target": _to_str(raw.get("dst")),
+        "file_hash": _to_str(raw.get("filedigest")),
+        "timestamp": _first(raw.get("receive_time"), raw.get("generated_time"), raw.get("time_generated")),
+        "raw": raw,
+    }
+
+
 # Source name (as set by each normaliser above) → its normaliser. Lets the
 # enrichment worker rebuild a normalised alert from a stored alert's source +
 # raw payload after a restart, without the original in-memory object.
@@ -903,6 +951,7 @@ NORMALIZERS_BY_SOURCE = {
     "google_secops": normalize_google_secops,
     "zeek": normalize_zeek,
     "sysmon": normalize_sysmon,
+    "paloalto": normalize_paloalto,
     "generic": normalize_generic,
 }
 
