@@ -115,9 +115,10 @@ Detailed per-track breakdown (exact field mappings, chunk order, config knobs):
       Palo Alto/Fortinet (each: `normalize_*` fn + route + sample + tests).
       See [goals/phase3-normalizers.md](goals/phase3-normalizers.md). All 6
       landed; full suite green at 397.
-- [ ] New stdlib scoring signals: DNS-tunneling entropy, LOLBin keywords,
+- [x] New stdlib scoring signals: DNS-tunneling entropy, LOLBin keywords,
       process-lineage anomaly, refined impossible-travel.
       See [goals/phase3-scoring-signals.md](goals/phase3-scoring-signals.md).
+      All 4 landed; full suite green at 426.
 - [ ] Grow `eval/labeled_sample.jsonl`; wire `cli.py eval` into CI as a
       precision/recall gate. See [goals/phase3-eval-ci.md](goals/phase3-eval-ci.md).
 - [ ] Expand the ATT&CK keyword table.

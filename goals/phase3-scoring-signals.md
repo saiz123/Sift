@@ -85,7 +85,11 @@ fast* they switched.
 - [x] Process-lineage anomaly (needed a 4th normalize_sysmon field, `image`,
       for the child process — added alongside command_line/parent_process/
       dns_query)
-- [ ] Refined impossible-travel
+- [x] Refined impossible-travel. Branch note (PR #6/Phase 2.3 not merged when
+      this landed): the new query went into sqlite_backend.py directly (the
+      current main structure), not _queries.py.
+
+All 4 done. Full suite green at 426 (was 397 pre-Track-2).
 
 Each: implement → full suite green → commit.
 

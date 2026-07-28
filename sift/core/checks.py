@@ -189,6 +189,28 @@ def check_new_source_for_user(alert, ctx):
     )
 
 
+def _min_distinct_ip_gap_minutes(events, current_ip):
+    """Minimum time gap, in minutes, between two consecutive alerts (oldest
+    first, including the not-yet-persisted current one) that came from
+    different source IPs. None if there's nothing to compare against."""
+    if not events:
+        return None
+    timeline = []
+    for src_ip, received_at in events:
+        try:
+            timeline.append((src_ip, dt.datetime.fromisoformat(received_at)))
+        except (TypeError, ValueError):
+            continue
+    timeline.append((current_ip, dt.datetime.now()))
+    timeline.sort(key=lambda pair: pair[1])
+    gaps = [
+        (timeline[i + 1][1] - timeline[i][1]).total_seconds() / 60
+        for i in range(len(timeline) - 1)
+        if timeline[i][0] != timeline[i + 1][0]
+    ]
+    return min(gaps) if gaps else None
+
+
 def check_velocity(alert, ctx):
     user = alert.get("src_user")
     ip = alert.get("src_ip")
@@ -197,12 +219,23 @@ def check_velocity(alert, ctx):
     ips = (ctx.get("recent_ips") or set()) | {ip}
     if len(ips) < config.VELOCITY_IP_THRESHOLD:
         return None
+
+    points = config.WEIGHTS["velocity"]
+    rapid_detail = ""
+    gap = _min_distinct_ip_gap_minutes(ctx.get("recent_ip_events") or [], ip)
+    if gap is not None and gap < config.VELOCITY_MIN_GAP_MINUTES:
+        points += config.WEIGHTS["velocity_rapid_switch_bonus"]
+        rapid_detail = (
+            f" — and switched source IPs within {gap:.1f} minutes, faster "
+            f"than real-world travel would allow"
+        )
+
     return _line(
         "Source-IP velocity",
-        config.WEIGHTS["velocity"],
+        points,
         f"'{user}' alerted from {len(ips)} different source IPs "
         f"({', '.join(sorted(ips))}) within {config.VELOCITY_WINDOW_HOURS}h — "
-        f"possible impossible travel or a shared/stolen credential",
+        f"possible impossible travel or a shared/stolen credential{rapid_detail}",
     )
 
 

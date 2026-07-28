@@ -209,7 +209,7 @@ Each alert passes through a set of independent **signals**. A signal either stay
 | Malicious hash (VirusTotal) | +50 | Requires `VIRUSTOTAL_KEY` |
 | Outside business hours | +15 | Activity outside `BUSINESS_START`–`BUSINESS_END` |
 | New source for user | +25 | User seen before, but never from this IP |
-| IP velocity | +35 | User alerted from 3+ distinct IPs within an hour — impossible-travel pattern, no GeoIP needed |
+| IP velocity | +35 (+20 bonus) | User alerted from 3+ distinct IPs within an hour — impossible-travel pattern, no GeoIP needed. Bonus if two of those IPs are separated by under `VELOCITY_MIN_GAP_MINUTES` |
 | Rule activity spike | +10 | Rule firing well above its own historical average |
 | Historically noisy rule | up to −45 | Scales with Wilson confidence interval on the FP rate (per-asset once enough data exists) |
 | Duplicate flood | −20 | 50+ identical alerts from the same source in 24 h |
@@ -576,7 +576,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-418 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
+426 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 

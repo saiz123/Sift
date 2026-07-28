@@ -68,6 +68,11 @@ WEIGHTS = {
     # GeoIP database needed).
     "velocity": 35,
 
+    # Bonus added on top of "velocity" when two of those distinct-IP alerts
+    # are separated by less than VELOCITY_MIN_GAP_MINUTES — the tighter the
+    # gap, the less plausible real travel becomes, regardless of raw IP count.
+    "velocity_rapid_switch_bonus": 20,
+
     # The source IP is on your trusted allowlist — strong pull toward junk.
     "allowlisted_ip": -60,
 
@@ -183,9 +188,15 @@ MIN_OBSERVATIONS_FOR_USER_HISTORY = 3
 # distinct source IPs within VELOCITY_WINDOW_HOURS, that's the same shape of
 # anomaly "impossible travel" rules look for — just measured in IP diversity
 # over time instead of geographic distance.
+#
+# Refinement: IP count alone treats "3 IPs across an hour" the same as "3 IPs
+# in 90 seconds," but the second is far more implausible. If two of those
+# alerts (from different IPs) land within VELOCITY_MIN_GAP_MINUTES of each
+# other, a bonus is added on top — still pure IP-set/timestamp math, no GeoIP.
 # ---------------------------------------------------------------------------
 VELOCITY_WINDOW_HOURS = 1
 VELOCITY_IP_THRESHOLD = 3
+VELOCITY_MIN_GAP_MINUTES = 10
 
 # ---------------------------------------------------------------------------
 # Rule drift.

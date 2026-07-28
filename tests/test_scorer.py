@@ -119,6 +119,29 @@ class TestScoreAlert(unittest.TestCase):
         self.assertGreater(score_lolbin, score_plain)
         self.assertTrue(any(item["label"] == "LOLBin usage" for item in receipt))
 
+    def test_rapid_ip_switch_bonus_end_to_end(self):
+        """Real DB round-trip (not just the in-memory check): two alerts from
+        this user landing seconds apart from different IPs should earn the
+        rapid-switch bonus on top of the base velocity signal."""
+        from sift.storage import db
+        user = "rapid-switch-user"
+        db.insert_alert(
+            self._alert(rule_level=5, src_user=user, src_ip="1.1.1.1"), 20, "REVIEW", [],
+        )
+        db.insert_alert(
+            self._alert(rule_level=5, src_user=user, src_ip="2.2.2.2"), 20, "REVIEW", [],
+        )
+        score, _, receipt = score_alert(
+            self._alert(rule_level=5, src_user=user, src_ip="3.3.3.3")
+        )
+        velocity_lines = [item for item in receipt if item["label"] == "Source-IP velocity"]
+        self.assertEqual(len(velocity_lines), 1)
+        self.assertEqual(
+            velocity_lines[0]["points"],
+            config.WEIGHTS["velocity"] + config.WEIGHTS["velocity_rapid_switch_bonus"],
+        )
+        self.assertIn("switched source IPs within", velocity_lines[0]["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

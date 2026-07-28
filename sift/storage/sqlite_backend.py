@@ -610,6 +610,21 @@ def recent_distinct_source_ips(conn, src_user, cutoff):
     ).fetchall()
 
 
+def recent_source_ip_events(conn, src_user, cutoff):
+    """Every (src_ip, received_at) pair for this user since cutoff, oldest
+    first — feeds the refined impossible-travel min-time-gap signal (as
+    opposed to recent_distinct_source_ips's plain DISTINCT set, which loses
+    the timing needed for that)."""
+    return conn.execute(
+        """
+        SELECT src_ip, received_at FROM alerts
+        WHERE src_user = ? AND received_at >= ? AND src_ip IS NOT NULL
+        ORDER BY received_at
+        """,
+        (src_user, cutoff),
+    ).fetchall()
+
+
 def user_source_history(conn, src_user, src_ip):
     total = conn.execute(
         "SELECT COUNT(*) AS n FROM alerts WHERE src_user = ?", (src_user,)

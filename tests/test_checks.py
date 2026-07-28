@@ -4,8 +4,10 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 import config
+import datetime as dt
+
 from sift.core.checks import (
-    _wilson_lower_bound, _ip_in_list, _shannon_entropy,
+    _wilson_lower_bound, _ip_in_list, _shannon_entropy, _min_distinct_ip_gap_minutes,
     check_severity, check_critical_asset, check_bad_ip, check_bad_hash,
     check_off_hours, check_new_source_for_user, check_velocity,
     check_allowlisted_ip, check_allowlisted_user, check_allowlisted_hash,
@@ -21,6 +23,7 @@ def _ctx(**kw):
         "ip_feed_hit": None, "hash_intel": None,
         "user_history": {"total": 0, "seen_this_ip": False},
         "recent_ips": set(),
+        "recent_ip_events": [],
     }
     base.update(kw)
     return base
@@ -167,6 +170,60 @@ class TestCheckVelocity(unittest.TestCase):
     def test_few_ips_no_signal(self):
         ctx = _ctx(recent_ips={"1.1.1.1"})
         self.assertIsNone(check_velocity({"src_user": "bob", "src_ip": "1.1.1.1"}, ctx))
+
+    def test_rapid_ip_switch_adds_bonus(self):
+        now = dt.datetime.now()
+        recent = (now - dt.timedelta(minutes=1)).isoformat(timespec="seconds")
+        ctx = _ctx(
+            recent_ips={"1.1.1.1", "2.2.2.2"},
+            recent_ip_events=[("1.1.1.1", recent), ("2.2.2.2", recent)],
+        )
+        alert = {"src_user": "bob", "src_ip": "3.3.3.3"}
+        line = check_velocity(alert, ctx)
+        self.assertIsNotNone(line)
+        self.assertEqual(
+            line["points"],
+            config.WEIGHTS["velocity"] + config.WEIGHTS["velocity_rapid_switch_bonus"],
+        )
+
+    def test_slow_ip_switch_no_bonus(self):
+        now = dt.datetime.now()
+        t1 = (now - dt.timedelta(hours=2)).isoformat(timespec="seconds")
+        t2 = (now - dt.timedelta(hours=1)).isoformat(timespec="seconds")
+        ctx = _ctx(
+            recent_ips={"1.1.1.1", "2.2.2.2"},
+            recent_ip_events=[("1.1.1.1", t1), ("2.2.2.2", t2)],
+        )
+        alert = {"src_user": "bob", "src_ip": "3.3.3.3"}
+        line = check_velocity(alert, ctx)
+        self.assertIsNotNone(line)
+        self.assertEqual(line["points"], config.WEIGHTS["velocity"])
+
+    def test_no_events_no_bonus(self):
+        ctx = _ctx(recent_ips={"1.1.1.1", "2.2.2.2", "3.3.3.3"}, recent_ip_events=[])
+        alert = {"src_user": "bob", "src_ip": "4.4.4.4"}
+        line = check_velocity(alert, ctx)
+        self.assertEqual(line["points"], config.WEIGHTS["velocity"])
+
+
+class TestMinDistinctIpGapMinutes(unittest.TestCase):
+
+    def test_no_events_returns_none(self):
+        self.assertIsNone(_min_distinct_ip_gap_minutes([], "1.1.1.1"))
+
+    def test_same_ip_only_returns_none(self):
+        now = dt.datetime.now().isoformat(timespec="seconds")
+        self.assertIsNone(_min_distinct_ip_gap_minutes([("1.1.1.1", now)], "1.1.1.1"))
+
+    def test_computes_gap_between_different_ips(self):
+        t0 = (dt.datetime.now() - dt.timedelta(minutes=5)).isoformat(timespec="seconds")
+        gap = _min_distinct_ip_gap_minutes([("1.1.1.1", t0)], "2.2.2.2")
+        self.assertIsNotNone(gap)
+        self.assertAlmostEqual(gap, 5.0, delta=0.5)
+
+    def test_malformed_timestamp_skipped(self):
+        gap = _min_distinct_ip_gap_minutes([("1.1.1.1", "not-a-timestamp")], "2.2.2.2")
+        self.assertIsNone(gap)
 
 
 class TestAllowlists(unittest.TestCase):
