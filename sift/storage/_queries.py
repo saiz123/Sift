@@ -273,9 +273,12 @@ def _adjust_stats(conn, table, where_sql, where_params, previous, analyst_verdic
 
 
 def bump_analyst_decisions(conn, username):
+    # Qualify the self-reference (analyst_stats.decisions): Postgres treats a
+    # bare `decisions` in ON CONFLICT DO UPDATE as ambiguous vs. the excluded
+    # row. SQLite accepts the qualified form too, so the query stays portable.
     conn.execute(
         "INSERT INTO analyst_stats (username, decisions) VALUES (?, 1)"
-        " ON CONFLICT(username) DO UPDATE SET decisions = decisions + 1",
+        " ON CONFLICT(username) DO UPDATE SET decisions = analyst_stats.decisions + 1",
         (username,),
     )
 
@@ -283,7 +286,7 @@ def bump_analyst_decisions(conn, username):
 def bump_analyst_overturned(conn, username):
     conn.execute(
         "INSERT INTO analyst_stats (username, decisions, overturned) VALUES (?, 0, 1)"
-        " ON CONFLICT(username) DO UPDATE SET overturned = overturned + 1",
+        " ON CONFLICT(username) DO UPDATE SET overturned = analyst_stats.overturned + 1",
         (username,),
     )
 
