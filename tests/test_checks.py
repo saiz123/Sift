@@ -5,12 +5,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 import config
 from sift.core.checks import (
-    _wilson_lower_bound, _ip_in_list,
+    _wilson_lower_bound, _ip_in_list, _shannon_entropy,
     check_severity, check_critical_asset, check_bad_ip, check_bad_hash,
     check_off_hours, check_new_source_for_user, check_velocity,
     check_allowlisted_ip, check_allowlisted_user, check_allowlisted_hash,
     check_noisy_rule, check_duplicate_flood, check_threat_feed_ip, check_tor_exit,
-    check_lolbin,
+    check_lolbin, check_dns_tunneling,
 )
 
 
@@ -273,6 +273,50 @@ class TestCheckLolbin(unittest.TestCase):
 
     def test_no_command_line_or_rule_desc_no_signal(self):
         self.assertIsNone(check_lolbin({}, _ctx()))
+
+
+class TestShannonEntropy(unittest.TestCase):
+
+    def test_empty_string_is_zero(self):
+        self.assertEqual(_shannon_entropy(""), 0.0)
+
+    def test_single_repeated_char_is_zero(self):
+        self.assertEqual(_shannon_entropy("aaaaaaaa"), 0.0)
+
+    def test_high_entropy_string_scores_higher_than_low_entropy(self):
+        low = _shannon_entropy("aaaabbbb")
+        high = _shannon_entropy("a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4")
+        self.assertGreater(high, low)
+
+
+class TestCheckDnsTunneling(unittest.TestCase):
+
+    # 48-char hex-like label — a realistic encoded-payload chunk.
+    TUNNEL_QUERY = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4.evil-tunnel.example.com"
+    # Ordinary long, hyphenated, multi-word hostname — must NOT trigger even
+    # though its raw character-level entropy is close to the tunneling case.
+    LEGIT_LONG_HOSTNAME = "static-assets-cdn-us-east-1-prod-cluster-nodes.mycompany.com"
+
+    def test_high_entropy_long_label_triggers(self):
+        line = check_dns_tunneling({"dns_query": self.TUNNEL_QUERY}, _ctx())
+        self.assertIsNotNone(line)
+        self.assertEqual(line["points"], config.WEIGHTS["dns_tunneling"])
+
+    def test_ordinary_hyphenated_hostname_does_not_trigger(self):
+        # Would false-positive on raw entropy alone (~3.6-3.9 bits/char) —
+        # the hyphen/underscore filter is what rules this out.
+        self.assertIsNone(check_dns_tunneling({"dns_query": self.LEGIT_LONG_HOSTNAME}, _ctx()))
+
+    def test_short_query_does_not_trigger(self):
+        self.assertIsNone(check_dns_tunneling({"dns_query": "mail.example.com"}, _ctx()))
+
+    def test_low_entropy_long_label_does_not_trigger(self):
+        query = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com"
+        self.assertIsNone(check_dns_tunneling({"dns_query": query}, _ctx()))
+
+    def test_no_dns_query_no_signal(self):
+        self.assertIsNone(check_dns_tunneling({}, _ctx()))
+        self.assertIsNone(check_dns_tunneling({"dns_query": None}, _ctx()))
 
 
 if __name__ == "__main__":

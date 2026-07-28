@@ -97,6 +97,11 @@ WEIGHTS = {
     # suspicious argument pattern (encoded/hidden execution, download-and-run).
     # See LOLBIN_BINARIES / LOLBIN_SUSPICIOUS_ARGS.
     "lolbin": 30,
+
+    # A DNS query's leftmost label looks like encoded payload data rather than
+    # a hostname — long and high-entropy. See DNS_ENTROPY_THRESHOLD /
+    # DNS_QUERY_MIN_LEN.
+    "dns_tunneling": 40,
 }
 
 # ---------------------------------------------------------------------------
@@ -208,6 +213,19 @@ LOLBIN_SUSPICIOUS_ARGS = [
     "downloadstring", "iex", "frombase64string", "/i:http",
     "bitsadmin /transfer",
 ]
+
+# ---------------------------------------------------------------------------
+# DNS-tunneling detection.
+#
+# Legitimate hostnames are short, low-entropy, and dictionary-ish; tunneling
+# tools (iodine, dnscat2, and friends) stuff base32/base64/hex-encoded payload
+# data into the leftmost DNS label, which reads as long and high-entropy.
+# Query length, label entropy, and a hyphen/underscore-free label (real
+# encoding alphabets never use either — see check_dns_tunneling) must all
+# line up together; any one alone isn't enough.
+# ---------------------------------------------------------------------------
+DNS_ENTROPY_THRESHOLD = 3.5   # bits/char, over the leftmost label
+DNS_QUERY_MIN_LEN = 40        # total query length, dots included
 
 # ---------------------------------------------------------------------------
 # Case correlation.

@@ -11,8 +11,10 @@ with. No hidden math. Adding a new signal = adding one function to this file
 and listing it in ALL_CHECKS at the bottom.
 """
 
+import collections
 import datetime as dt
 import ipaddress
+import math
 
 import config
 
@@ -36,6 +38,17 @@ def _ip_in_list(ip, entries):
         except ValueError:
             continue
     return False
+
+
+def _shannon_entropy(s):
+    """Bits of entropy per character. Random-looking, high-entropy strings
+    (the payload chunks DNS-tunneling tools stuff into subdomain labels) score
+    high; ordinary words and hostnames score low."""
+    if not s:
+        return 0.0
+    counts = collections.Counter(s)
+    length = len(s)
+    return -sum((n / length) * math.log2(n / length) for n in counts.values())
 
 
 def _wilson_lower_bound(successes, total, z):
@@ -314,6 +327,44 @@ def check_lolbin(alert, ctx):
     )
 
 
+def check_dns_tunneling(alert, ctx):
+    """
+    DNS-tunneling tools (iodine, dnscat2, and friends) stuff base32/base64/
+    hex-encoded payload data into the leftmost DNS label. Char-level Shannon
+    entropy alone can't tell that apart from an ordinary long, multi-word
+    hostname — "static-assets-cdn-us-east-1-prod" scores nearly as high as
+    genuine encoded data, since a hyphenated word list still spreads across
+    many distinct characters. Real encoding alphabets (hex, base32, base64)
+    never use hyphens or underscores, so requiring a hyphen/underscore-free
+    label is a cheap, strong filter that separates the two.
+
+    Known limitation: auto-generated hex/base32 identifiers used legitimately
+    as hostnames (e.g. some cloud-provider CDN distribution names, container
+    IDs) can still look identical to tunneling payloads. No stdlib-only,
+    zero-history heuristic can fully rule that out.
+    """
+    query = alert.get("dns_query")
+    if not query:
+        return None
+    query = str(query)
+    if len(query) < config.DNS_QUERY_MIN_LEN:
+        return None
+    label = query.split(".")[0]
+    if any(c in label for c in "-_"):
+        return None
+    entropy = _shannon_entropy(label)
+    if entropy < config.DNS_ENTROPY_THRESHOLD:
+        return None
+    label_count = query.count(".") + 1
+    return _line(
+        "Possible DNS tunneling",
+        config.WEIGHTS["dns_tunneling"],
+        f"Query '{query}' has a high-entropy leftmost label "
+        f"({entropy:.1f} bits/char over {len(label)} chars, {label_count} "
+        f"labels, {len(query)} chars total) — a common DNS-tunneling pattern",
+    )
+
+
 # Order here is the order line items appear on the receipt.
 ALL_CHECKS = [
     check_severity,
@@ -329,6 +380,7 @@ ALL_CHECKS = [
     check_rule_drift,
     check_duplicate_flood,
     check_lolbin,
+    check_dns_tunneling,
     check_allowlisted_ip,
     check_allowlisted_user,
     check_allowlisted_hash,

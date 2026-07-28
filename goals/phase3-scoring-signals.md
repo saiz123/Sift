@@ -78,7 +78,10 @@ fast* they switched.
 ## Chunk order
 
 - [x] LOLBin keywords
-- [ ] DNS-tunneling entropy
+- [x] DNS-tunneling entropy (added a hyphen/underscore-free pre-filter beyond
+      the original design — raw char-level entropy alone false-positived on
+      ordinary long hyphenated hostnames, e.g. "static-assets-cdn-us-east-1-
+      prod" scores ~3.6 bits/char, above the 3.5 threshold)
 - [ ] Process-lineage anomaly
 - [ ] Refined impossible-travel
 
