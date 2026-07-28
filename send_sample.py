@@ -23,6 +23,8 @@ def _guess_endpoint(raw):
         return "/webhook/azure_monitor"
     if raw.get("type") == "RULE_DETECTION" and "detection" in raw:
         return "/webhook/google_secops"
+    if "note" in raw and "id.orig_h" in raw:
+        return "/webhook/zeek"
     if "schemaVersion" in raw and "type" in raw and "severity" in raw:
         return "/webhook/guardduty"
     if "vendorInformation" in raw or "azureTenantId" in raw:

@@ -740,6 +740,66 @@ def normalize_google_secops(raw):
     }
 
 
+# Zeek notice-type prefixes (before "::") or exact note values → sift 0-15
+# scale. Zeek has no native severity field; notices are inherently "worth a
+# glance," so even the default is mid-tier, never noise-tier.
+_ZEEK_NOTE_SEVERITY = {
+    "Intel::": 12,
+    "Scan::": 8,
+    "SSL::Invalid_Server_Cert": 6,
+}
+_ZEEK_DEFAULT_SEVERITY = 6
+
+
+def _zeek_note_level(note):
+    if note in _ZEEK_NOTE_SEVERITY:
+        return _ZEEK_NOTE_SEVERITY[note]
+    prefix = note.split("::", 1)[0] + "::" if "::" in note else note
+    return _ZEEK_NOTE_SEVERITY.get(prefix, _ZEEK_DEFAULT_SEVERITY)
+
+
+def normalize_zeek(raw):
+    """
+    Turn a Zeek notice.log entry (JSON writer output) into sift's flat shape.
+
+    Zeek's JSON logs use flattened dotted keys rather than nested objects —
+    "id.orig_h" is a literal top-level key, not raw["id"]["orig_h"]. Zeek has
+    no native severity field, so notice types are scored via a static table
+    keyed by note-type prefix (see _ZEEK_NOTE_SEVERITY), defaulting to a
+    mid-tier level. Returns None unless the payload carries both markers.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if "note" not in raw or "id.orig_h" not in raw:
+        return None
+
+    note = str(raw.get("note") or "")
+    level = _zeek_note_level(note)
+    severity_detail = f"Zeek notice '{note}' -> level {level} of 15"
+
+    ts = None
+    if raw.get("ts") is not None:
+        try:
+            import datetime as _dt
+            ts = _dt.datetime.utcfromtimestamp(float(raw["ts"])).isoformat() + "Z"
+        except Exception:
+            pass
+
+    return {
+        "source": "zeek",
+        "rule_id": _to_str(note),
+        "rule_desc": _to_str(_first(raw.get("msg"), raw.get("sub"))),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": _to_str(raw.get("id.orig_h")),
+        "src_user": None,
+        "target": _to_str(raw.get("id.resp_h")),
+        "file_hash": None,
+        "timestamp": ts,
+        "raw": raw,
+    }
+
+
 # Source name (as set by each normaliser above) → its normaliser. Lets the
 # enrichment worker rebuild a normalised alert from a stored alert's source +
 # raw payload after a restart, without the original in-memory object.
@@ -754,6 +814,7 @@ NORMALIZERS_BY_SOURCE = {
     "ocsf": normalize_ocsf,
     "azure_monitor": normalize_azure_monitor,
     "google_secops": normalize_google_secops,
+    "zeek": normalize_zeek,
     "generic": normalize_generic,
 }
 
