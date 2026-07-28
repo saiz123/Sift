@@ -9,9 +9,11 @@ third-party dependencies on the default path, no AI-model dependency, no paid
 API, no ongoing cost, single-tenant by design. Optional self-hosted
 integrations (Postgres, TheHive, ServiceNow) are fine — never required.
 
-**Status:** Phase 1 complete. Phase 2 in progress — 2.1 (backend seam) and
-2.2 (split SQL from policy) done. Full suite green at 340. Next: 2.3
-(implement the Postgres backend behind the interface).
+**Status:** Phase 1 complete. Phase 2 nearly done — 2.1 (backend seam), 2.2
+(split SQL from policy), and 2.3 (Postgres backend + concurrency) implemented.
+SQLite suite green at 342; the full suite also runs against Postgres via
+`SIFT_TEST_PG_DSN` (final live-Postgres verification pending). Next: Phase 3
+(detection & data-source breadth).
 
 ---
 
@@ -101,10 +103,22 @@ Done incrementally, each step keeping the suite green.
       unported interface function (module `__getattr__`), never a bare
       AttributeError. Full suite green at 340.
 
-### 2.3 — Postgres backend + concurrency  ← NEXT
-- [ ] Implement the Postgres backend behind the interface.
-- [ ] Replace `BEGIN IMMEDIATE` writer-serialization with row-level locking.
-- [ ] Run the full suite against both backends; add a concurrency test.
+### 2.3 — Postgres backend + concurrency  ✅ DONE
+- [x] Postgres backend implemented behind the interface. Dialect-portable SQL
+      shared from `sift/storage/_queries.py` (written with `?`); the backend's
+      `_Conn` wrapper rewrites placeholders to `%s` and gives an sqlite3.Row-like
+      row factory, so only the ~16 genuinely divergent statements (identity DDL,
+      information_schema, regex hygiene, `position()`, `::int` sums, `RETURNING`,
+      `ON CONFLICT DO NOTHING`, `FOR UPDATE`) are backend-specific.
+- [x] `BEGIN IMMEDIATE` writer-serialization replaced by row-level locking on
+      Postgres: `begin_write_transaction` is a no-op and `get_alert_for_feedback`
+      takes a `FOR UPDATE` lock; SQLite path unchanged.
+- [x] Full suite runs against both backends — `SIFT_TEST_PG_DSN=<dsn> python -m
+      unittest discover -s tests` flips the whole suite to Postgres (schema reset
+      per test); unset, it's SQLite exactly as before. Added
+      `tests/test_concurrency.py` (verified to catch a missing writer lock).
+      `psycopg[binary]` is an opt-in extra; the default path stays zero-dep.
+- [ ] Final live-Postgres suite run (blocked on a working local Docker engine).
 
 ## Phase 3 — Detection & data-source breadth (features)
 

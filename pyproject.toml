@@ -26,6 +26,11 @@ classifiers = [
 # Zero runtime dependencies — pure standard library, by design.
 dependencies = []
 
+# Opt-in extras. The default install stays dependency-free; the postgres extra
+# pulls in the psycopg v3 driver only when the Postgres storage backend is used.
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.1"]
+
 [project.urls]
 Homepage = "https://github.com/saiz123/Sift"
 Repository = "https://github.com/saiz123/Sift"
