@@ -29,6 +29,8 @@ def _guess_endpoint(raw):
         return "/webhook/sysmon"
     if raw.get("type") == "THREAT":
         return "/webhook/paloalto"
+    if "devid" in raw and "logdesc" in raw:
+        return "/webhook/fortinet"
     if "schemaVersion" in raw and "type" in raw and "severity" in raw:
         return "/webhook/guardduty"
     if "vendorInformation" in raw or "azureTenantId" in raw:

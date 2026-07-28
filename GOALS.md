@@ -111,9 +111,10 @@ Done incrementally, each step keeping the suite green.
 Detailed per-track breakdown (exact field mappings, chunk order, config knobs):
 [`goals/`](goals/README.md).
 
-- [ ] New normalizers: Sentinel/Azure Monitor, Google SecOps, Zeek, Sysmon,
+- [x] New normalizers: Sentinel/Azure Monitor, Google SecOps, Zeek, Sysmon,
       Palo Alto/Fortinet (each: `normalize_*` fn + route + sample + tests).
-      See [goals/phase3-normalizers.md](goals/phase3-normalizers.md).
+      See [goals/phase3-normalizers.md](goals/phase3-normalizers.md). All 6
+      landed; full suite green at 397.
 - [ ] New stdlib scoring signals: DNS-tunneling entropy, LOLBin keywords,
       process-lineage anomaly, refined impossible-travel.
       See [goals/phase3-scoring-signals.md](goals/phase3-scoring-signals.md).

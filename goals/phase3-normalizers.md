@@ -117,12 +117,17 @@ FortiGate UTM/IPS log (JSON via FortiAnalyzer/syslog JSON).
 
 ## Chunk order
 
-1. [ ] `normalize_azure_monitor`
-2. [ ] `normalize_google_secops`
-3. [ ] `normalize_zeek`
-4. [ ] `normalize_sysmon`
-5. [ ] `normalize_paloalto`
-6. [ ] `normalize_fortinet`
+1. [x] `normalize_azure_monitor`
+2. [x] `normalize_google_secops`
+3. [x] `normalize_zeek`
+4. [x] `normalize_sysmon`
+5. [x] `normalize_paloalto`
+6. [x] `normalize_fortinet`
+
+All 6 done. Full suite green at 397 (was 340 pre-Track-1). Note for Track 4: the
+"sql injection" -> T1190 keyword from the attack-keywords doc already existed in
+`KEYWORD_TECHNIQUES` before this track landed — drop that line from the Track 4
+additions table, it's redundant.
 
 Each chunk: implement → full suite green → commit. Sysmon before paloalto/fortinet
 isn't required but keeps the Track 2 field dependency available early.

@@ -935,6 +935,54 @@ def normalize_paloalto(raw):
     }
 
 
+# FortiGate syslog "level" severity names → sift 0-15 scale.
+_FORTINET_LEVEL_SEVERITY = {
+    "emergency": 15,
+    "alert": 14,
+    "critical": 13,
+    "error": 10,
+    "warning": 7,
+    "notice": 5,
+    "information": 3,
+    "debug": 1,
+}
+
+
+def normalize_fortinet(raw):
+    """
+    Turn a FortiGate UTM/IPS log entry (JSON via FortiAnalyzer or syslog JSON)
+    into sift's flat shape.
+
+    Returns None unless the payload carries FortiGate's device-id + log
+    description markers.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if "devid" not in raw or "logdesc" not in raw:
+        return None
+
+    level_name = str(raw.get("level") or "").lower()
+    level = _FORTINET_LEVEL_SEVERITY.get(level_name, 0)
+    severity_detail = (
+        f"FortiGate level '{level_name}' -> level {level} of 15"
+        if level_name else "FortiGate alert carried no severity level"
+    )
+
+    return {
+        "source": "fortinet",
+        "rule_id": _to_str(_first(raw.get("attackid"), raw.get("logid"))),
+        "rule_desc": _to_str(_first(raw.get("attack"), raw.get("logdesc"))),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": _to_str(raw.get("srcip")),
+        "src_user": _to_str(raw.get("user")),
+        "target": _to_str(raw.get("dstip")),
+        "file_hash": None,
+        "timestamp": _first(raw.get("eventtime"), raw.get("date")),
+        "raw": raw,
+    }
+
+
 # Source name (as set by each normaliser above) → its normaliser. Lets the
 # enrichment worker rebuild a normalised alert from a stored alert's source +
 # raw payload after a restart, without the original in-memory object.
@@ -952,6 +1000,7 @@ NORMALIZERS_BY_SOURCE = {
     "zeek": normalize_zeek,
     "sysmon": normalize_sysmon,
     "paloalto": normalize_paloalto,
+    "fortinet": normalize_fortinet,
     "generic": normalize_generic,
 }
 

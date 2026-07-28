@@ -1,0 +1,23 @@
+{
+  "date": "2026-07-28",
+  "time": "10:30:05",
+  "eventtime": 1783953005,
+  "devid": "FGT60F1234567890",
+  "devname": "fw-branch-01",
+  "logid": "0419016384",
+  "type": "utm",
+  "subtype": "ips",
+  "level": "alert",
+  "srcip": "185.220.101.34",
+  "srcport": 51322,
+  "dstip": "10.0.6.40",
+  "dstport": 445,
+  "user": "n/a",
+  "action": "dropped",
+  "attack": "MS.SMB.Server.SMBv1.Trans2.Remote.Code.Execution",
+  "attackid": 45333,
+  "severity": "critical",
+  "logdesc": "Attack blocked",
+  "policyid": 12,
+  "proto": "6"
+}

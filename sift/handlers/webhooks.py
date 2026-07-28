@@ -18,6 +18,7 @@ from ..core.normalize import (
     normalize_guardduty,
     normalize_m365,
     normalize_ocsf,
+    normalize_fortinet,
     normalize_osquery,
     normalize_paloalto,
     normalize_suricata,
@@ -40,6 +41,7 @@ WEBHOOK_NORMALIZERS = {
     "/webhook/zeek":         normalize_zeek,
     "/webhook/sysmon":       normalize_sysmon,
     "/webhook/paloalto":     normalize_paloalto,
+    "/webhook/fortinet":     normalize_fortinet,
     "/webhook/generic":      normalize_generic,
 }
 
