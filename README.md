@@ -281,6 +281,7 @@ Related alerts pile up fast — the same compromised account tripping three rule
 | `POST /webhook/azure_monitor` | Azure Monitor common alert schema — the Action-Group-webhook format used by KQL-based scheduled analytics rules (Sentinel *incidents* via the Graph Security API instead use `/webhook/m365`) |
 | `POST /webhook/google_secops` | Google Security Operations (Chronicle) rule-detection webhook |
 | `POST /webhook/zeek` | Zeek `notice.log` entry (JSON writer output) |
+| `POST /webhook/sysmon` | Raw Sysmon EventID/EventData JSON (a custom collector or evtx→JSON conversion — Sysmon via Winlogbeat/ECS instead uses `/webhook/elastic`) |
 | `POST /webhook/generic` | Any JSON — map fields to sift's schema via `GENERIC_FIELD_MAP` in `config.py`, no Python required |
 
 Every source's severity is normalised onto sift's 0–15 scale, so all thresholds and signals work identically regardless of origin. The receipt's first line always explains the mapping, e.g. *"Suricata severity 1 (1=highest) → level 15 of 15"*.
@@ -299,6 +300,7 @@ python cli.py send sample_alerts/ocsf_finding.json
 python cli.py send sample_alerts/azure_monitor_alert.json
 python cli.py send sample_alerts/google_secops_detection.json
 python cli.py send sample_alerts/zeek_notice.json
+python cli.py send sample_alerts/sysmon_event.json
 python cli.py send sample_alerts/generic_alert.json
 ```
 
@@ -567,7 +569,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-368 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
+378 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 

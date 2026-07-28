@@ -22,6 +22,12 @@ Suricata "flow" event that isn't an alert) or a dict with these keys:
     file_hash       a file hash involved, if any
     timestamp       the source's own timestamp for the event
     raw             the untouched original payload
+
+A normaliser may also set optional extra keys read by specific scoring
+signals when its source carries the data — e.g. normalize_sysmon sets
+command_line, parent_process, and dns_query for the LOLBin, process-lineage,
+and DNS-tunneling checks. These aren't dedicated DB columns; they're
+recoverable via raw_json like everything else.
 """
 
 import json
@@ -800,6 +806,87 @@ def normalize_zeek(raw):
     }
 
 
+# Sysmon EventID → human event-type name (for rule_desc) and a baseline
+# severity. Sysmon has no native severity; specific-signal scoring (LOLBin,
+# process-lineage, DNS-tunneling) happens downstream in checks.py, so this is
+# just a coarse baseline — higher for EventIDs that are inherently more
+# suspicious regardless of content (CreateRemoteThread, ProcessTampering).
+_SYSMON_EVENT_NAMES = {
+    1: "ProcessCreate",
+    3: "NetworkConnect",
+    7: "ImageLoad",
+    8: "CreateRemoteThread",
+    10: "ProcessAccess",
+    11: "FileCreate",
+    22: "DnsQuery",
+    25: "ProcessTampering",
+}
+_SYSMON_EVENT_SEVERITY = {
+    1: 4,
+    3: 4,
+    7: 3,
+    8: 12,
+    10: 10,
+    11: 3,
+    22: 4,
+    25: 12,
+}
+_SYSMON_DEFAULT_SEVERITY = 5
+
+
+def normalize_sysmon(raw):
+    """
+    Turn a raw Sysmon EventID/EventData JSON record into sift's flat shape.
+
+    Targets raw collector output (e.g. an evtx-to-JSON conversion or a custom
+    NXLog pipeline), not the Winlogbeat/ECS Sysmon module — that already
+    carries "@timestamp" and normalizes through normalize_elastic instead.
+
+    Populates command_line, parent_process, and dns_query on the returned
+    dict — extra keys beyond the standard shape, not persisted as dedicated DB
+    columns (recoverable via raw_json like everything else) — for the
+    LOLBin/process-lineage/DNS-tunneling scoring signals to read.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if "EventID" in raw and "Image" in raw:
+        data = raw
+    else:
+        data = raw.get("Event", {}).get("EventData", {})
+    if not isinstance(data, dict) or "EventID" not in data:
+        return None
+
+    try:
+        event_id = int(data["EventID"])
+    except (TypeError, ValueError):
+        return None
+
+    event_name = _SYSMON_EVENT_NAMES.get(event_id, f"EventID{event_id}")
+    level = _SYSMON_EVENT_SEVERITY.get(event_id, _SYSMON_DEFAULT_SEVERITY)
+    severity_detail = f"Sysmon {event_name} (EventID {event_id}) -> level {level} of 15"
+
+    image = data.get("Image")
+    desc = _first(f"{event_name}: {image}" if image else None, event_name)
+    computer = _first(raw.get("Computer"), data.get("Computer"))
+
+    return {
+        "source": "sysmon",
+        "rule_id": _to_str(event_id),
+        "rule_desc": _to_str(desc),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": None,
+        "src_user": _to_str(data.get("User")),
+        "target": _to_str(computer),
+        "file_hash": _to_str(data.get("Hashes")),
+        "timestamp": data.get("UtcTime"),
+        "command_line": _to_str(data.get("CommandLine")),
+        "parent_process": _to_str(data.get("ParentImage")),
+        "dns_query": _to_str(data.get("QueryName")) if event_id == 22 else None,
+        "raw": raw,
+    }
+
+
 # Source name (as set by each normaliser above) → its normaliser. Lets the
 # enrichment worker rebuild a normalised alert from a stored alert's source +
 # raw payload after a restart, without the original in-memory object.
@@ -815,6 +902,7 @@ NORMALIZERS_BY_SOURCE = {
     "azure_monitor": normalize_azure_monitor,
     "google_secops": normalize_google_secops,
     "zeek": normalize_zeek,
+    "sysmon": normalize_sysmon,
     "generic": normalize_generic,
 }
 

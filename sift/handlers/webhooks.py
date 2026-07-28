@@ -20,6 +20,7 @@ from ..core.normalize import (
     normalize_ocsf,
     normalize_osquery,
     normalize_suricata,
+    normalize_sysmon,
     normalize_wazuh,
     normalize_zeek,
 )
@@ -36,6 +37,7 @@ WEBHOOK_NORMALIZERS = {
     "/webhook/azure_monitor": normalize_azure_monitor,
     "/webhook/google_secops": normalize_google_secops,
     "/webhook/zeek":         normalize_zeek,
+    "/webhook/sysmon":       normalize_sysmon,
     "/webhook/generic":      normalize_generic,
 }
 

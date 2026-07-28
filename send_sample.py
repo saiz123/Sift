@@ -25,6 +25,8 @@ def _guess_endpoint(raw):
         return "/webhook/google_secops"
     if "note" in raw and "id.orig_h" in raw:
         return "/webhook/zeek"
+    if "EventID" in raw and "Image" in raw:
+        return "/webhook/sysmon"
     if "schemaVersion" in raw and "type" in raw and "severity" in raw:
         return "/webhook/guardduty"
     if "vendorInformation" in raw or "azureTenantId" in raw:
