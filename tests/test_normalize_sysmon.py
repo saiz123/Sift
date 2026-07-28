@@ -42,6 +42,10 @@ class TestNormalizeSysmon(unittest.TestCase):
             alert["parent_process"],
             "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
         )
+        self.assertEqual(
+            alert["image"],
+            "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        )
         self.assertIsNone(alert["dns_query"])
 
     def test_event_id_severity_mapping(self):

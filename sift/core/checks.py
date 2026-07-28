@@ -365,6 +365,34 @@ def check_dns_tunneling(alert, ctx):
     )
 
 
+def check_process_lineage(alert, ctx):
+    parent = (alert.get("parent_process") or "").lower()
+    child = (alert.get("image") or "").lower()
+    if not parent or not child:
+        return None
+
+    for parent_sub, child_sub in config.SUSPICIOUS_LINEAGE:
+        if parent_sub in parent and child_sub in child:
+            return _line(
+                "Suspicious process lineage",
+                config.WEIGHTS["process_lineage"],
+                f"'{child}' was spawned by '{parent}' — a known "
+                f"malicious-macro/social-engineering pattern",
+            )
+
+    if any(p in parent for p in config.OFFICE_OR_BROWSER_PARENTS):
+        lolbin_hit = next((b for b in config.LOLBIN_BINARIES if b in child), None)
+        if lolbin_hit:
+            return _line(
+                "Suspicious process lineage",
+                config.WEIGHTS["process_lineage"],
+                f"'{lolbin_hit}' was spawned by office/browser process "
+                f"'{parent}' — office and browser apps don't normally "
+                f"launch scripting/LOLBin tools",
+            )
+    return None
+
+
 # Order here is the order line items appear on the receipt.
 ALL_CHECKS = [
     check_severity,
@@ -381,6 +409,7 @@ ALL_CHECKS = [
     check_duplicate_flood,
     check_lolbin,
     check_dns_tunneling,
+    check_process_lineage,
     check_allowlisted_ip,
     check_allowlisted_user,
     check_allowlisted_hash,

@@ -215,6 +215,7 @@ Each alert passes through a set of independent **signals**. A signal either stay
 | Duplicate flood | −20 | 50+ identical alerts from the same source in 24 h |
 | LOLBin usage | +30 | Command line names a known "living-off-the-land" binary (PowerShell, certutil, mshta, ...) with a suspicious argument (encoded/hidden execution, download-and-run) |
 | Possible DNS tunneling | +40 | A DNS query's leftmost label is long, high-entropy, and hyphen-free — looks like encoded payload data, not a hostname |
+| Suspicious process lineage | +35 | A process was spawned by a parent that shouldn't normally spawn it — e.g. an Office app launching PowerShell |
 | Allowlisted IP | −60 | Source IP is on your trusted list (plain address or CIDR) |
 | Allowlisted user | −40 | Source user is on your trusted list |
 | Allowlisted hash | −40 | File hash is on your trusted list |
@@ -575,7 +576,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-412 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
+418 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 

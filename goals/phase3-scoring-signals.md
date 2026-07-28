@@ -82,7 +82,9 @@ fast* they switched.
       the original design — raw char-level entropy alone false-positived on
       ordinary long hyphenated hostnames, e.g. "static-assets-cdn-us-east-1-
       prod" scores ~3.6 bits/char, above the 3.5 threshold)
-- [ ] Process-lineage anomaly
+- [x] Process-lineage anomaly (needed a 4th normalize_sysmon field, `image`,
+      for the child process — added alongside command_line/parent_process/
+      dns_query)
 - [ ] Refined impossible-travel
 
 Each: implement → full suite green → commit.

@@ -24,7 +24,7 @@ Suricata "flow" event that isn't an alert) or a dict with these keys:
     raw             the untouched original payload
 
 A normaliser may also set optional extra keys read by specific scoring
-signals when its source carries the data — e.g. normalize_sysmon sets
+signals when its source carries the data — e.g. normalize_sysmon sets image,
 command_line, parent_process, and dns_query for the LOLBin, process-lineage,
 and DNS-tunneling checks. These aren't dedicated DB columns; they're
 recoverable via raw_json like everything else.
@@ -842,10 +842,10 @@ def normalize_sysmon(raw):
     NXLog pipeline), not the Winlogbeat/ECS Sysmon module — that already
     carries "@timestamp" and normalizes through normalize_elastic instead.
 
-    Populates command_line, parent_process, and dns_query on the returned
-    dict — extra keys beyond the standard shape, not persisted as dedicated DB
-    columns (recoverable via raw_json like everything else) — for the
-    LOLBin/process-lineage/DNS-tunneling scoring signals to read.
+    Populates image, command_line, parent_process, and dns_query on the
+    returned dict — extra keys beyond the standard shape, not persisted as
+    dedicated DB columns (recoverable via raw_json like everything else) —
+    for the LOLBin/process-lineage/DNS-tunneling scoring signals to read.
     """
     if not isinstance(raw, dict):
         return None
@@ -880,6 +880,7 @@ def normalize_sysmon(raw):
         "target": _to_str(computer),
         "file_hash": _to_str(data.get("Hashes")),
         "timestamp": data.get("UtcTime"),
+        "image": _to_str(image),
         "command_line": _to_str(data.get("CommandLine")),
         "parent_process": _to_str(data.get("ParentImage")),
         "dns_query": _to_str(data.get("QueryName")) if event_id == 22 else None,

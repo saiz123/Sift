@@ -10,7 +10,7 @@ from sift.core.checks import (
     check_off_hours, check_new_source_for_user, check_velocity,
     check_allowlisted_ip, check_allowlisted_user, check_allowlisted_hash,
     check_noisy_rule, check_duplicate_flood, check_threat_feed_ip, check_tor_exit,
-    check_lolbin, check_dns_tunneling,
+    check_lolbin, check_dns_tunneling, check_process_lineage,
 )
 
 
@@ -317,6 +317,42 @@ class TestCheckDnsTunneling(unittest.TestCase):
     def test_no_dns_query_no_signal(self):
         self.assertIsNone(check_dns_tunneling({}, _ctx()))
         self.assertIsNone(check_dns_tunneling({"dns_query": None}, _ctx()))
+
+
+class TestCheckProcessLineage(unittest.TestCase):
+
+    def test_specific_suspicious_pair_triggers(self):
+        alert = {
+            "parent_process": "C:\\...\\WINWORD.EXE",
+            "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        }
+        line = check_process_lineage(alert, _ctx())
+        self.assertIsNotNone(line)
+        self.assertEqual(line["points"], config.WEIGHTS["process_lineage"])
+
+    def test_general_office_parent_lolbin_child_triggers(self):
+        # Not one of the specific SUSPICIOUS_LINEAGE pairs, but excel.exe is an
+        # office parent and rundll32.exe is a known LOLBin.
+        alert = {"parent_process": "excel.exe", "image": "rundll32.exe"}
+        line = check_process_lineage(alert, _ctx())
+        self.assertIsNotNone(line)
+
+    def test_ordinary_lineage_no_signal(self):
+        alert = {"parent_process": "explorer.exe", "image": "notepad.exe"}
+        self.assertIsNone(check_process_lineage(alert, _ctx()))
+
+    def test_office_parent_with_ordinary_child_no_signal(self):
+        alert = {"parent_process": "winword.exe", "image": "splwow64.exe"}
+        self.assertIsNone(check_process_lineage(alert, _ctx()))
+
+    def test_case_insensitive_match(self):
+        alert = {"parent_process": "WINWORD.EXE", "image": "POWERSHELL.EXE"}
+        self.assertIsNotNone(check_process_lineage(alert, _ctx()))
+
+    def test_missing_parent_or_child_no_signal(self):
+        self.assertIsNone(check_process_lineage({"image": "powershell.exe"}, _ctx()))
+        self.assertIsNone(check_process_lineage({"parent_process": "winword.exe"}, _ctx()))
+        self.assertIsNone(check_process_lineage({}, _ctx()))
 
 
 if __name__ == "__main__":

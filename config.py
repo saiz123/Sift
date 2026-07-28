@@ -102,6 +102,12 @@ WEIGHTS = {
     # a hostname — long and high-entropy. See DNS_ENTROPY_THRESHOLD /
     # DNS_QUERY_MIN_LEN.
     "dns_tunneling": 40,
+
+    # A process was spawned by a parent that shouldn't normally spawn it — an
+    # Office/PDF/browser app launching a script interpreter or LOLBin, the
+    # classic malicious-macro/social-engineering pattern. See
+    # SUSPICIOUS_LINEAGE / OFFICE_OR_BROWSER_PARENTS.
+    "process_lineage": 35,
 }
 
 # ---------------------------------------------------------------------------
@@ -226,6 +232,29 @@ LOLBIN_SUSPICIOUS_ARGS = [
 # ---------------------------------------------------------------------------
 DNS_ENTROPY_THRESHOLD = 3.5   # bits/char, over the leftmost label
 DNS_QUERY_MIN_LEN = 40        # total query length, dots included
+
+# ---------------------------------------------------------------------------
+# Process-lineage anomaly detection.
+#
+# Two patterns, matched case-insensitively as substrings against a process's
+# image path: SUSPICIOUS_LINEAGE is specific (parent, child) pairs that are
+# well-known malicious-macro/social-engineering combinations by themselves;
+# OFFICE_OR_BROWSER_PARENTS backs a more general rule — any of these parents
+# spawning a known LOLBin (see LOLBIN_BINARIES) is suspicious even for a
+# (parent, child) pair not explicitly listed below.
+# ---------------------------------------------------------------------------
+SUSPICIOUS_LINEAGE = [
+    ("winword.exe", "powershell.exe"),
+    ("excel.exe", "cmd.exe"),
+    ("outlook.exe", "wscript.exe"),
+    ("acrobat.exe", "cmd.exe"),
+    ("chrome.exe", "powershell.exe"),
+]
+OFFICE_OR_BROWSER_PARENTS = [
+    "winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe",
+    "acrobat.exe", "acrord32.exe",
+    "chrome.exe", "firefox.exe", "msedge.exe",
+]
 
 # ---------------------------------------------------------------------------
 # Case correlation.
