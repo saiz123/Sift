@@ -15,6 +15,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import config
 from sift.storage import db
 
+# Under the Postgres test harness (SIFT_TEST_PG_DSN), the framework tests below
+# that only use db.init_db()/schema_version() run on Postgres too; the ones that
+# introspect via PRAGMA or hand-build a legacy SQLite schema are SQLite-specific
+# and skip.
+_ON_PG = bool(os.environ.get("SIFT_TEST_PG_DSN"))
+
 
 class MigrationTestCase(unittest.TestCase):
 
@@ -49,6 +55,7 @@ class TestFreshDatabase(MigrationTestCase):
         finally:
             conn.close()
 
+    @unittest.skipIf(_ON_PG, "column introspection here uses SQLite PRAGMA table_info")
     def test_expected_tables_and_columns_exist(self):
         db.init_db()
         conn = db.connect()
@@ -97,6 +104,7 @@ class TestIdempotency(MigrationTestCase):
             conn.close()
 
 
+@unittest.skipIf(_ON_PG, "hand-builds a legacy SQLite schema; SQLite-specific")
 class TestUpgradeFromPreFramework(MigrationTestCase):
     """Simulate a DB created before the migration framework: base tables present
     but missing the ad-hoc columns and with no schema_migrations ledger."""

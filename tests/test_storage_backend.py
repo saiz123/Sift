@@ -53,9 +53,11 @@ class TestBackendSelection(BackendSelectionTestCase):
         self.assertEqual(sqlite_backend.PLACEHOLDER, "?")
 
 
-class TestPostgresStub(BackendSelectionTestCase):
+class TestPostgresBackend(BackendSelectionTestCase):
 
     def test_postgres_selected_returns_backend_module(self):
+        # Selecting postgres imports the backend module without needing psycopg
+        # (the driver is imported lazily inside connect()).
         config.STORAGE = "postgres"
         backend = db.get_backend()
         self.assertEqual(backend.NAME, "postgres")
@@ -67,12 +69,22 @@ class TestPostgresStub(BackendSelectionTestCase):
         with self.assertRaises(ValueError):
             db.connect()
 
-    def test_postgres_with_dsn_raises_clear_error(self):
+    def test_postgres_with_dsn_attempts_real_connection(self):
         config.STORAGE = "postgres"
-        config.DB_DSN = "postgresql://user@host/db"
-        # psycopg missing -> RuntimeError; present but unported -> NotImplementedError.
-        with self.assertRaises((RuntimeError, NotImplementedError)):
-            db.connect()
+        # Unreachable local port with a 1s connect timeout so the attempt fails
+        # fast (a filtered port otherwise stalls on TCP SYN retransmits).
+        config.DB_DSN = "postgresql://sift:sift@127.0.0.1:59999/sift?connect_timeout=1"
+        try:
+            import psycopg
+        except ImportError:
+            # No driver: connect() raises a clear, actionable RuntimeError.
+            with self.assertRaises(RuntimeError):
+                db.connect()
+        else:
+            # Driver present: connect() makes a real attempt and surfaces the
+            # failure as an OperationalError (ConnectionTimeout subclasses it).
+            with self.assertRaises(psycopg.OperationalError):
+                db.connect()
 
 
 if __name__ == "__main__":
