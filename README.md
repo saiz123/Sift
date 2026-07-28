@@ -652,7 +652,7 @@ Every milestone is held to the same bar: **no AI model, no third-party API requi
 | v1.8 | OCSF ingest, in-app user management, audit timeline, pagination | ✅ Shipped |
 | v1.9 | Detection-effectiveness eval harness — precision/recall on labeled datasets | ✅ Shipped |
 | v1.10 | Multi-user architecture: assignment & /me, capabilities, visibility scopes, analyst trust, /audit, auth hardening, proxy SSO | ✅ Shipped |
-| v2.0 | Pluggable storage: Postgres production backend (SQLite stays the zero-config default) | 🚧 In progress |
+| v2.0 | Pluggable storage: Postgres production backend (SQLite stays the zero-config default) | ✅ Shipped |
 
 Contributions welcome — the codebase is small on purpose so a new signal or a new source is an afternoon, not a project.
 

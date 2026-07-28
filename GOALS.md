@@ -9,11 +9,11 @@ third-party dependencies on the default path, no AI-model dependency, no paid
 API, no ongoing cost, single-tenant by design. Optional self-hosted
 integrations (Postgres, TheHive, ServiceNow) are fine — never required.
 
-**Status:** Phase 1 complete. Phase 2 nearly done — 2.1 (backend seam), 2.2
-(split SQL from policy), and 2.3 (Postgres backend + concurrency) implemented.
-SQLite suite green at 342; the full suite also runs against Postgres via
-`SIFT_TEST_PG_DSN` (final live-Postgres verification pending). Next: Phase 3
-(detection & data-source breadth).
+**Status:** Phase 1 complete. Phase 2 complete — 2.1 (backend seam), 2.2 (split
+SQL from policy), and 2.3 (Postgres backend + concurrency) all done. Suite green
+at 342 on SQLite and, via `SIFT_TEST_PG_DSN`, on PostgreSQL 16 (342 OK, 5
+SQLite-specific migration tests skipped). Next: Phase 3 (detection &
+data-source breadth).
 
 ---
 
@@ -118,7 +118,9 @@ Done incrementally, each step keeping the suite green.
       per test); unset, it's SQLite exactly as before. Added
       `tests/test_concurrency.py` (verified to catch a missing writer lock).
       `psycopg[binary]` is an opt-in extra; the default path stays zero-dep.
-- [ ] Final live-Postgres suite run (blocked on a working local Docker engine).
+- [x] Verified end-to-end against PostgreSQL 16 (Docker): 342 tests OK, only the
+      5 SQLite-specific migration tests skipped; concurrency tests pass on the
+      FOR UPDATE path too.
 
 ## Phase 3 — Detection & data-source breadth (features)
 
