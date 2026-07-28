@@ -92,6 +92,11 @@ WEIGHTS = {
     # a behavioural change worth a second look, whether that's the rule
     # turning noisy or a real incident causing a burst.
     "rule_drift": 10,
+
+    # Command line names a known "living-off-the-land" binary together with a
+    # suspicious argument pattern (encoded/hidden execution, download-and-run).
+    # See LOLBIN_BINARIES / LOLBIN_SUSPICIOUS_ARGS.
+    "lolbin": 30,
 }
 
 # ---------------------------------------------------------------------------
@@ -183,6 +188,26 @@ VELOCITY_IP_THRESHOLD = 3
 DRIFT_WINDOW_HOURS = 24
 DRIFT_SPIKE_MULTIPLIER = 3
 DRIFT_MIN_LIFETIME_ALERTS = 5
+
+# ---------------------------------------------------------------------------
+# LOLBin ("living-off-the-land binary") detection.
+#
+# Flags a command line that both names one of these binaries — legitimate
+# Windows tools frequently abused to download, decode, or execute payloads
+# while evading AV signature matches — AND carries one of the suspicious
+# argument patterns. Requiring both keeps ordinary, benign use of e.g.
+# powershell.exe from tripping the signal on its own.
+# ---------------------------------------------------------------------------
+LOLBIN_BINARIES = [
+    "powershell.exe", "certutil.exe", "mshta.exe", "rundll32.exe",
+    "regsvr32.exe", "bitsadmin.exe", "wmic.exe", "cscript.exe",
+    "wscript.exe", "msbuild.exe", "installutil.exe",
+]
+LOLBIN_SUSPICIOUS_ARGS = [
+    "-enc", "-encodedcommand", "-nop", "-windowstyle hidden",
+    "downloadstring", "iex", "frombase64string", "/i:http",
+    "bitsadmin /transfer",
+]
 
 # ---------------------------------------------------------------------------
 # Case correlation.

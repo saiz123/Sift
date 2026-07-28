@@ -295,6 +295,25 @@ def check_duplicate_flood(alert, ctx):
     )
 
 
+def check_lolbin(alert, ctx):
+    text = (alert.get("command_line") or alert.get("rule_desc") or "").lower()
+    if not text:
+        return None
+    binary_hit = next((b for b in config.LOLBIN_BINARIES if b in text), None)
+    if not binary_hit:
+        return None
+    arg_hit = next((a for a in config.LOLBIN_SUSPICIOUS_ARGS if a in text), None)
+    if not arg_hit:
+        return None
+    return _line(
+        "LOLBin usage",
+        config.WEIGHTS["lolbin"],
+        f"Command line invokes '{binary_hit}' with suspicious argument "
+        f"'{arg_hit}' — a living-off-the-land binary commonly abused to "
+        f"evade detection",
+    )
+
+
 # Order here is the order line items appear on the receipt.
 ALL_CHECKS = [
     check_severity,
@@ -309,6 +328,7 @@ ALL_CHECKS = [
     check_noisy_rule,
     check_rule_drift,
     check_duplicate_flood,
+    check_lolbin,
     check_allowlisted_ip,
     check_allowlisted_user,
     check_allowlisted_hash,

@@ -213,6 +213,7 @@ Each alert passes through a set of independent **signals**. A signal either stay
 | Rule activity spike | +10 | Rule firing well above its own historical average |
 | Historically noisy rule | up to −45 | Scales with Wilson confidence interval on the FP rate (per-asset once enough data exists) |
 | Duplicate flood | −20 | 50+ identical alerts from the same source in 24 h |
+| LOLBin usage | +30 | Command line names a known "living-off-the-land" binary (PowerShell, certutil, mshta, ...) with a suspicious argument (encoded/hidden execution, download-and-run) |
 | Allowlisted IP | −60 | Source IP is on your trusted list (plain address or CIDR) |
 | Allowlisted user | −40 | Source user is on your trusted list |
 | Allowlisted hash | −40 | File hash is on your trusted list |
@@ -573,7 +574,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-397 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
+404 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 

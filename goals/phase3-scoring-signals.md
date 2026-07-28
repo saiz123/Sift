@@ -77,7 +77,7 @@ fast* they switched.
 
 ## Chunk order
 
-- [ ] LOLBin keywords
+- [x] LOLBin keywords
 - [ ] DNS-tunneling entropy
 - [ ] Process-lineage anomaly
 - [ ] Refined impossible-travel

@@ -111,6 +111,14 @@ class TestScoreAlert(unittest.TestCase):
         score, verdict, _ = score_alert(alert)
         self.assertEqual(verdict, decide(score))
 
+    def test_lolbin_command_line_adds_points(self):
+        score_plain, _, _ = score_alert(self._alert(rule_level=5))
+        score_lolbin, _, receipt = score_alert(self._alert(
+            rule_level=5, command_line="powershell.exe -nop -w hidden -enc SQBFAFgA",
+        ))
+        self.assertGreater(score_lolbin, score_plain)
+        self.assertTrue(any(item["label"] == "LOLBin usage" for item in receipt))
+
 
 if __name__ == "__main__":
     unittest.main()
