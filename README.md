@@ -263,7 +263,7 @@ Every alert is tagged with ATT&CK technique IDs, shown as clickable chips on the
 
 The number that matters most for an auto-closing tool gets its own section: **silent misses**, malicious alerts that landed in JUNK. Each line of the dataset is `{"raw": {...as the source sends it...}, "label": "malicious"|"benign"}` — source format is auto-detected, and alerts are inserted in file order so the stream-aware signals (duplicate flood, velocity, drift) behave as they would live. A starter dataset ships in [`eval/labeled_sample.jsonl`](eval/labeled_sample.jsonl); the real value comes from labeling a slice of your own alert history. `--json` emits the full report for CI or dashboards.
 
-`--min-triage-recall <fraction>` turns this into a CI gate: exits 1 if the ESCALATE-or-REVIEW ("triage") recall falls below the threshold — the operating point that best answers "what will a human eventually see?" A dataset too small to compute recall never fails the build on its own.
+`--min-triage-recall <fraction>` turns this into a CI gate: exits 1 if the ESCALATE-or-REVIEW ("triage") recall falls below the threshold — the operating point that best answers "what will a human eventually see?" A dataset too small to compute recall never fails the build on its own. The project's own CI runs this against `eval/labeled_sample.jsonl` on every push (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 ### Cases
 

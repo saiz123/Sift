@@ -31,7 +31,29 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   # -------------------------------------------------------------------------
-  # Job 2 — Docker build + live smoke tests
+  # Job 2 — detection-effectiveness gate
+  # Scores the labeled dataset with the real engine and fails the build if
+  # triage (ESCALATE+REVIEW) recall regresses below the threshold. Single
+  # Python version is enough — this exercises the scoring engine, not
+  # language compatibility.
+  # -------------------------------------------------------------------------
+  eval-gate:
+    name: Detection-effectiveness gate
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run precision/recall gate against the labeled dataset
+        run: python cli.py eval eval/labeled_sample.jsonl --min-triage-recall 0.8 --json --summary-only
+
+  # -------------------------------------------------------------------------
+  # Job 3 — Docker build + live smoke tests
   # Runs after all test matrix legs pass.
   # -------------------------------------------------------------------------
   docker:
