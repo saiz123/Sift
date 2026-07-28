@@ -248,11 +248,26 @@ def cmd_eval(args):
                 pass
 
     if args.json:
-        report = dict(report)
-        report.pop("results", None) if args.summary_only else None
-        print(json.dumps(report, indent=2))
+        out = dict(report)
+        out.pop("results", None) if args.summary_only else None
+        print(json.dumps(out, indent=2))
     else:
         print(ev.format_report(report))
+
+    # CI precision/recall gate. "triage" (ESCALATE or REVIEW) is the more
+    # actionable operating point -- what a human will eventually see -- so
+    # it's the one gated on, matching the README's own framing of silent
+    # misses as the number that matters most. A None recall (too few
+    # malicious examples to compute it) has nothing to gate on, so it passes
+    # rather than failing the build on an underspecified dataset.
+    recall = report["triage"]["recall"]
+    if args.min_triage_recall is not None and recall is not None and recall < args.min_triage_recall:
+        print(
+            f"  FAIL: triage recall {recall:.1%} is below the "
+            f"--min-triage-recall threshold of {args.min_triage_recall:.1%}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 def main():
@@ -296,6 +311,9 @@ def main():
     p_eval.add_argument("--json", action="store_true", help="machine-readable report")
     p_eval.add_argument("--summary-only", action="store_true",
                         help="with --json, omit the per-alert results array")
+    p_eval.add_argument("--min-triage-recall", type=float, default=None,
+                        help="exit 1 if triage (ESCALATE+REVIEW) recall falls below this "
+                             "(e.g. 0.8) -- for CI. A None/undefined recall never fails.")
 
     args = parser.parse_args()
     {

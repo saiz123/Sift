@@ -39,7 +39,7 @@ distinguishing shape so `_guess_endpoint` routes correctly.
 
 ## Chunk order
 
-- [ ] `cli.py` `--min-triage-recall` flag + `cmd_eval` gate logic
+- [x] `cli.py` `--min-triage-recall` flag + `cmd_eval` gate logic
 - [ ] `.github/workflows/ci.yml` `eval-gate` job
 - [ ] Dataset growth (interleave with Track 1 normalizer chunks as they land, or as
       one batch at the end)
