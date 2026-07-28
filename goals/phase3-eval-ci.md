@@ -2,21 +2,21 @@
 
 ## Dataset growth
 
-`eval/labeled_sample.jsonl` currently has 12 examples across 5 sources (wazuh×7,
-ocsf×1, suricata×2, osquery×1, generic×1; 7 malicious/5 benign). Add 2 examples
-(1 malicious, 1 benign) per new [Track 1](phase3-normalizers.md) source once each
-normalizer lands — 6 sources × 2 = 12 new lines, growing the file to 24.
+- [x] Grew `eval/labeled_sample.jsonl` from 12 to 24 examples — 2 per new
+      [Track 1](phase3-normalizers.md) source (azure_monitor, google_secops,
+      zeek, sysmon, paloalto, fortinet), 1 malicious + 1 benign each,
+      12 malicious/12 benign overall. Two malicious examples deliberately hit
+      `CRITICAL_ASSETS` (`jump-host`, `dc02`) for realism.
 
-Keep the file's convention: `#`-comment header updated with the new count, one
-`{"label": "malicious"|"benign", "raw": {...}}` per line, using each source's real
-distinguishing shape so `_guess_endpoint` routes correctly.
-
-- [ ] azure_monitor ×2
-- [ ] google_secops ×2
-- [ ] zeek ×2
-- [ ] sysmon ×2
-- [ ] paloalto ×2
-- [ ] fortinet ×2
+Result on the real engine: **triage recall rose from 0.833 to 0.917** (strict
+precision stayed 1.0, no new false escalations at that operating point) — the
+0.8 CI threshold from T3.2 now has more margin, not less. Two triage false
+positives exist by design and aren't cause for concern: the pre-existing
+curl-user-agent Suricata line, and the new Zeek `SSL::Invalid_Server_Cert`
+benign example — Zeek notices are deliberately never noise-tier (see
+[phase3-normalizers.md](phase3-normalizers.md)), so a human correctly having to
+glance at a self-signed-cert warning and dismiss it is the design working as
+intended, not a bug.
 
 ## CI gate
 

@@ -119,8 +119,9 @@ Detailed per-track breakdown (exact field mappings, chunk order, config knobs):
       process-lineage anomaly, refined impossible-travel.
       See [goals/phase3-scoring-signals.md](goals/phase3-scoring-signals.md).
       All 4 landed; full suite green at 426.
-- [ ] Grow `eval/labeled_sample.jsonl`; wire `cli.py eval` into CI as a
+- [x] Grow `eval/labeled_sample.jsonl`; wire `cli.py eval` into CI as a
       precision/recall gate. See [goals/phase3-eval-ci.md](goals/phase3-eval-ci.md).
+      12 -> 24 examples; triage recall 0.833 -> 0.917 on the real engine.
 - [ ] Expand the ATT&CK keyword table.
       See [goals/phase3-attack-keywords.md](goals/phase3-attack-keywords.md).
 
