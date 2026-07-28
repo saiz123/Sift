@@ -625,3 +625,15 @@ def delete_user(conn, username):
 
 def delete_sessions_for_user(conn, username):
     conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
+
+
+# --- demo reset --------------------------------------------------------------
+
+_DEMO_TABLES = ("alerts", "rule_stats", "rule_target_stats", "alert_events", "enrich_cache")
+
+
+def clear_demo_tables(conn):
+    """Delete every row from the demo-data tables (behind `cli reset-demo`).
+    Users, sessions, scopes, and the migration ledger are left untouched."""
+    for table in _DEMO_TABLES:
+        conn.execute(f"DELETE FROM {table}")

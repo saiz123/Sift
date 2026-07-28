@@ -101,6 +101,14 @@ def init_db():
         conn.close()
 
 
+def reset_demo_data():
+    """Delete all alert/stat/cache rows so `cli reset-demo` can reload the
+    samples. Leaves users, sessions, and scopes intact. Assumes the schema
+    already exists (callers run init_db() first)."""
+    with _db() as conn:
+        get_backend().clear_demo_tables(conn)
+
+
 def _now():
     return dt.datetime.now().isoformat(timespec="seconds")
 

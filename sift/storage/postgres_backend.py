@@ -33,6 +33,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     cache_set,
     claim_due_enrichments,
     clear_assigned_to,
+    clear_demo_tables,
     clear_login_failures,
     count_admins,
     count_my_open,
