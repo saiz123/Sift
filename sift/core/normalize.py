@@ -22,6 +22,12 @@ Suricata "flow" event that isn't an alert) or a dict with these keys:
     file_hash       a file hash involved, if any
     timestamp       the source's own timestamp for the event
     raw             the untouched original payload
+
+A normaliser may also set optional extra keys read by specific scoring
+signals when its source carries the data — e.g. normalize_sysmon sets image,
+command_line, parent_process, and dns_query for the LOLBin, process-lineage,
+and DNS-tunneling checks. These aren't dedicated DB columns; they're
+recoverable via raw_json like everything else.
 """
 
 import json
@@ -618,6 +624,366 @@ def normalize_ocsf(raw):
     }
 
 
+# Azure Monitor common alert schema severity ("Sev0" critical .. "Sev4" verbose)
+# → sift 0-15 scale.
+_AZURE_MONITOR_SEVERITY_LEVELS = {
+    "sev0": 15,
+    "sev1": 12,
+    "sev2": 8,
+    "sev3": 4,
+    "sev4": 1,
+}
+
+
+def normalize_azure_monitor(raw):
+    """
+    Turn an Azure Monitor common alert schema payload — the Action-Group-webhook
+    format used by KQL-based scheduled analytics rules (Azure Monitor, and
+    Sentinel analytics rules that fire through Azure Monitor rather than the
+    Microsoft Graph Security API) — into sift's flat shape.
+
+    Distinct from Sentinel *incidents* delivered via the Graph Security API,
+    which already normalise through normalize_m365. Returns None unless the
+    payload carries the common-schema marker.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if raw.get("schemaId") != "azureMonitorCommonAlertSchema":
+        return None
+
+    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+    essentials = data.get("essentials") if isinstance(data.get("essentials"), dict) else {}
+    alert_context = data.get("alertContext") if isinstance(data.get("alertContext"), dict) else {}
+
+    severity_name = str(essentials.get("severity") or "").lower()
+    level = _AZURE_MONITOR_SEVERITY_LEVELS.get(severity_name, 0)
+    severity_detail = (
+        f"Azure Monitor severity '{essentials.get('severity')}' -> level {level} of 15"
+        if severity_name else "Azure Monitor alert carried no severity"
+    )
+
+    targets = essentials.get("alertTargetIDs")
+    target = targets[0] if isinstance(targets, list) and targets else None
+
+    return {
+        "source": "azure_monitor",
+        "rule_id": _to_str(essentials.get("alertId")),
+        "rule_desc": _to_str(_first(essentials.get("alertRule"), alert_context.get("description"))),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": None,
+        "src_user": None,
+        "target": _to_str(target),
+        "file_hash": None,
+        "timestamp": raw.get("timestamp") or essentials.get("firedDateTime"),
+        "raw": raw,
+    }
+
+
+# Google SecOps (Chronicle) detection severity → sift 0-15 scale. Not every
+# detection carries this field; see normalize_google_secops.
+_GOOGLE_SECOPS_SEVERITY_LEVELS = {
+    "critical": 15,
+    "high": 12,
+    "medium": 8,
+    "low": 4,
+    "informational": 1,
+}
+
+
+def _secops_detection_field(fields, key):
+    """Look up a value by key in Chronicle's detectionFields — a list of
+    {"key": ..., "value": ...} pairs rather than a plain dict."""
+    if not isinstance(fields, list):
+        return None
+    for f in fields:
+        if isinstance(f, dict) and f.get("key") == key:
+            return f.get("value")
+    return None
+
+
+def normalize_google_secops(raw):
+    """
+    Turn a Google Security Operations (Chronicle) rule-detection webhook into
+    sift's flat shape.
+
+    Chronicle detections don't consistently carry a top-level severity field;
+    when absent this defaults to level 8 — a documented gap, since most
+    detections still carry enough rule context to be worth triaging. Returns
+    None unless the payload carries the RULE_DETECTION marker with a non-empty
+    detection list.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if raw.get("type") != "RULE_DETECTION" or not isinstance(raw.get("detection"), list):
+        return None
+    if not raw["detection"] or not isinstance(raw["detection"][0], dict):
+        return None
+    detection = raw["detection"][0]
+
+    severity_name = str(detection.get("severity") or "").lower()
+    if severity_name in _GOOGLE_SECOPS_SEVERITY_LEVELS:
+        level = _GOOGLE_SECOPS_SEVERITY_LEVELS[severity_name]
+        severity_detail = f"Google SecOps severity '{severity_name}' -> level {level} of 15"
+    else:
+        level = 8
+        severity_detail = "Google SecOps detection carried no severity; defaulted to level 8 of 15"
+
+    fields = detection.get("detectionFields")
+
+    return {
+        "source": "google_secops",
+        "rule_id": _to_str(detection.get("ruleId")),
+        "rule_desc": _to_str(_first(detection.get("ruleName"), detection.get("description"))),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": _to_str(_secops_detection_field(fields, "principal_ip")),
+        "src_user": _to_str(_secops_detection_field(fields, "principal_user_userid")),
+        "target": _to_str(_secops_detection_field(fields, "target_hostname")),
+        "file_hash": _to_str(_secops_detection_field(fields, "target_file_sha256")),
+        "timestamp": raw.get("detectionTime") or raw.get("createdTime"),
+        "raw": raw,
+    }
+
+
+# Zeek notice-type prefixes (before "::") or exact note values → sift 0-15
+# scale. Zeek has no native severity field; notices are inherently "worth a
+# glance," so even the default is mid-tier, never noise-tier.
+_ZEEK_NOTE_SEVERITY = {
+    "Intel::": 12,
+    "Scan::": 8,
+    "SSL::Invalid_Server_Cert": 6,
+}
+_ZEEK_DEFAULT_SEVERITY = 6
+
+
+def _zeek_note_level(note):
+    if note in _ZEEK_NOTE_SEVERITY:
+        return _ZEEK_NOTE_SEVERITY[note]
+    prefix = note.split("::", 1)[0] + "::" if "::" in note else note
+    return _ZEEK_NOTE_SEVERITY.get(prefix, _ZEEK_DEFAULT_SEVERITY)
+
+
+def normalize_zeek(raw):
+    """
+    Turn a Zeek notice.log entry (JSON writer output) into sift's flat shape.
+
+    Zeek's JSON logs use flattened dotted keys rather than nested objects —
+    "id.orig_h" is a literal top-level key, not raw["id"]["orig_h"]. Zeek has
+    no native severity field, so notice types are scored via a static table
+    keyed by note-type prefix (see _ZEEK_NOTE_SEVERITY), defaulting to a
+    mid-tier level. Returns None unless the payload carries both markers.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if "note" not in raw or "id.orig_h" not in raw:
+        return None
+
+    note = str(raw.get("note") or "")
+    level = _zeek_note_level(note)
+    severity_detail = f"Zeek notice '{note}' -> level {level} of 15"
+
+    ts = None
+    if raw.get("ts") is not None:
+        try:
+            import datetime as _dt
+            ts = _dt.datetime.utcfromtimestamp(float(raw["ts"])).isoformat() + "Z"
+        except Exception:
+            pass
+
+    return {
+        "source": "zeek",
+        "rule_id": _to_str(note),
+        "rule_desc": _to_str(_first(raw.get("msg"), raw.get("sub"))),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": _to_str(raw.get("id.orig_h")),
+        "src_user": None,
+        "target": _to_str(raw.get("id.resp_h")),
+        "file_hash": None,
+        "timestamp": ts,
+        "raw": raw,
+    }
+
+
+# Sysmon EventID → human event-type name (for rule_desc) and a baseline
+# severity. Sysmon has no native severity; specific-signal scoring (LOLBin,
+# process-lineage, DNS-tunneling) happens downstream in checks.py, so this is
+# just a coarse baseline — higher for EventIDs that are inherently more
+# suspicious regardless of content (CreateRemoteThread, ProcessTampering).
+_SYSMON_EVENT_NAMES = {
+    1: "ProcessCreate",
+    3: "NetworkConnect",
+    7: "ImageLoad",
+    8: "CreateRemoteThread",
+    10: "ProcessAccess",
+    11: "FileCreate",
+    22: "DnsQuery",
+    25: "ProcessTampering",
+}
+_SYSMON_EVENT_SEVERITY = {
+    1: 4,
+    3: 4,
+    7: 3,
+    8: 12,
+    10: 10,
+    11: 3,
+    22: 4,
+    25: 12,
+}
+_SYSMON_DEFAULT_SEVERITY = 5
+
+
+def normalize_sysmon(raw):
+    """
+    Turn a raw Sysmon EventID/EventData JSON record into sift's flat shape.
+
+    Targets raw collector output (e.g. an evtx-to-JSON conversion or a custom
+    NXLog pipeline), not the Winlogbeat/ECS Sysmon module — that already
+    carries "@timestamp" and normalizes through normalize_elastic instead.
+
+    Populates image, command_line, parent_process, and dns_query on the
+    returned dict — extra keys beyond the standard shape, not persisted as
+    dedicated DB columns (recoverable via raw_json like everything else) —
+    for the LOLBin/process-lineage/DNS-tunneling scoring signals to read.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if "EventID" in raw and "Image" in raw:
+        data = raw
+    else:
+        data = raw.get("Event", {}).get("EventData", {})
+    if not isinstance(data, dict) or "EventID" not in data:
+        return None
+
+    try:
+        event_id = int(data["EventID"])
+    except (TypeError, ValueError):
+        return None
+
+    event_name = _SYSMON_EVENT_NAMES.get(event_id, f"EventID{event_id}")
+    level = _SYSMON_EVENT_SEVERITY.get(event_id, _SYSMON_DEFAULT_SEVERITY)
+    severity_detail = f"Sysmon {event_name} (EventID {event_id}) -> level {level} of 15"
+
+    image = data.get("Image")
+    desc = _first(f"{event_name}: {image}" if image else None, event_name)
+    computer = _first(raw.get("Computer"), data.get("Computer"))
+
+    return {
+        "source": "sysmon",
+        "rule_id": _to_str(event_id),
+        "rule_desc": _to_str(desc),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": None,
+        "src_user": _to_str(data.get("User")),
+        "target": _to_str(computer),
+        "file_hash": _to_str(data.get("Hashes")),
+        "timestamp": data.get("UtcTime"),
+        "image": _to_str(image),
+        "command_line": _to_str(data.get("CommandLine")),
+        "parent_process": _to_str(data.get("ParentImage")),
+        "dns_query": _to_str(data.get("QueryName")) if event_id == 22 else None,
+        "raw": raw,
+    }
+
+
+# PAN-OS THREAT log severity → sift 0-15 scale.
+_PALOALTO_SEVERITY_LEVELS = {
+    "critical": 15,
+    "high": 12,
+    "medium": 8,
+    "low": 4,
+    "informational": 1,
+}
+
+
+def normalize_paloalto(raw):
+    """
+    Turn a Palo Alto Networks PAN-OS THREAT log entry (JSON export via a log
+    forwarding profile) into sift's flat shape.
+
+    Returns None unless the payload's type is "THREAT" — traffic/system/config
+    log types carry no threat signal and would just add noise.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if raw.get("type") != "THREAT":
+        return None
+
+    severity_name = str(raw.get("severity") or "").lower()
+    level = _PALOALTO_SEVERITY_LEVELS.get(severity_name, 0)
+    severity_detail = (
+        f"Palo Alto severity '{severity_name}' -> level {level} of 15"
+        if severity_name else "Palo Alto alert carried no severity"
+    )
+
+    threat_id = _first(raw.get("threatid"), raw.get("threat_id"))
+    threat_name = _first(raw.get("threat-name"), raw.get("threat_name"), raw.get("threatname"))
+
+    return {
+        "source": "paloalto",
+        "rule_id": _to_str(_first(threat_id, raw.get("rule"))),
+        "rule_desc": _to_str(_first(threat_name, raw.get("rule"))),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": _to_str(raw.get("src")),
+        "src_user": _to_str(raw.get("srcuser")),
+        "target": _to_str(raw.get("dst")),
+        "file_hash": _to_str(raw.get("filedigest")),
+        "timestamp": _first(raw.get("receive_time"), raw.get("generated_time"), raw.get("time_generated")),
+        "raw": raw,
+    }
+
+
+# FortiGate syslog "level" severity names → sift 0-15 scale.
+_FORTINET_LEVEL_SEVERITY = {
+    "emergency": 15,
+    "alert": 14,
+    "critical": 13,
+    "error": 10,
+    "warning": 7,
+    "notice": 5,
+    "information": 3,
+    "debug": 1,
+}
+
+
+def normalize_fortinet(raw):
+    """
+    Turn a FortiGate UTM/IPS log entry (JSON via FortiAnalyzer or syslog JSON)
+    into sift's flat shape.
+
+    Returns None unless the payload carries FortiGate's device-id + log
+    description markers.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if "devid" not in raw or "logdesc" not in raw:
+        return None
+
+    level_name = str(raw.get("level") or "").lower()
+    level = _FORTINET_LEVEL_SEVERITY.get(level_name, 0)
+    severity_detail = (
+        f"FortiGate level '{level_name}' -> level {level} of 15"
+        if level_name else "FortiGate alert carried no severity level"
+    )
+
+    return {
+        "source": "fortinet",
+        "rule_id": _to_str(_first(raw.get("attackid"), raw.get("logid"))),
+        "rule_desc": _to_str(_first(raw.get("attack"), raw.get("logdesc"))),
+        "rule_level": level,
+        "severity_detail": severity_detail,
+        "src_ip": _to_str(raw.get("srcip")),
+        "src_user": _to_str(raw.get("user")),
+        "target": _to_str(raw.get("dstip")),
+        "file_hash": None,
+        "timestamp": _first(raw.get("eventtime"), raw.get("date")),
+        "raw": raw,
+    }
+
+
 # Source name (as set by each normaliser above) → its normaliser. Lets the
 # enrichment worker rebuild a normalised alert from a stored alert's source +
 # raw payload after a restart, without the original in-memory object.
@@ -630,6 +996,12 @@ NORMALIZERS_BY_SOURCE = {
     "crowdstrike": normalize_crowdstrike,
     "osquery": normalize_osquery,
     "ocsf": normalize_ocsf,
+    "azure_monitor": normalize_azure_monitor,
+    "google_secops": normalize_google_secops,
+    "zeek": normalize_zeek,
+    "sysmon": normalize_sysmon,
+    "paloalto": normalize_paloalto,
+    "fortinet": normalize_fortinet,
     "generic": normalize_generic,
 }
 

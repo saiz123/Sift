@@ -209,10 +209,13 @@ Each alert passes through a set of independent **signals**. A signal either stay
 | Malicious hash (VirusTotal) | +50 | Requires `VIRUSTOTAL_KEY` |
 | Outside business hours | +15 | Activity outside `BUSINESS_START`–`BUSINESS_END` |
 | New source for user | +25 | User seen before, but never from this IP |
-| IP velocity | +35 | User alerted from 3+ distinct IPs within an hour — impossible-travel pattern, no GeoIP needed |
+| IP velocity | +35 (+20 bonus) | User alerted from 3+ distinct IPs within an hour — impossible-travel pattern, no GeoIP needed. Bonus if two of those IPs are separated by under `VELOCITY_MIN_GAP_MINUTES` |
 | Rule activity spike | +10 | Rule firing well above its own historical average |
 | Historically noisy rule | up to −45 | Scales with Wilson confidence interval on the FP rate (per-asset once enough data exists) |
 | Duplicate flood | −20 | 50+ identical alerts from the same source in 24 h |
+| LOLBin usage | +30 | Command line names a known "living-off-the-land" binary (PowerShell, certutil, mshta, ...) with a suspicious argument (encoded/hidden execution, download-and-run) |
+| Possible DNS tunneling | +40 | A DNS query's leftmost label is long, high-entropy, and hyphen-free — looks like encoded payload data, not a hostname |
+| Suspicious process lineage | +35 | A process was spawned by a parent that shouldn't normally spawn it — e.g. an Office app launching PowerShell |
 | Allowlisted IP | −60 | Source IP is on your trusted list (plain address or CIDR) |
 | Allowlisted user | −40 | Source user is on your trusted list |
 | Allowlisted hash | −40 | File hash is on your trusted list |
@@ -258,7 +261,9 @@ Every alert is tagged with ATT&CK technique IDs, shown as clickable chips on the
     line 12: [wazuh] 5402 — Successful sudo to root (score 16)
 ```
 
-The number that matters most for an auto-closing tool gets its own section: **silent misses**, malicious alerts that landed in JUNK. Each line of the dataset is `{"raw": {...as the source sends it...}, "label": "malicious"|"benign"}` — source format is auto-detected, and alerts are inserted in file order so the stream-aware signals (duplicate flood, velocity, drift) behave as they would live. A 12-alert starter dataset ships in [`eval/labeled_sample.jsonl`](eval/labeled_sample.jsonl); the real value comes from labeling a slice of your own alert history. `--json` emits the full report for CI or dashboards.
+The number that matters most for an auto-closing tool gets its own section: **silent misses**, malicious alerts that landed in JUNK. Each line of the dataset is `{"raw": {...as the source sends it...}, "label": "malicious"|"benign"}` — source format is auto-detected, and alerts are inserted in file order so the stream-aware signals (duplicate flood, velocity, drift) behave as they would live. A starter dataset ships in [`eval/labeled_sample.jsonl`](eval/labeled_sample.jsonl); the real value comes from labeling a slice of your own alert history. `--json` emits the full report for CI or dashboards.
+
+`--min-triage-recall <fraction>` turns this into a CI gate: exits 1 if the ESCALATE-or-REVIEW ("triage") recall falls below the threshold — the operating point that best answers "what will a human eventually see?" A dataset too small to compute recall never fails the build on its own. The project's own CI runs this against `eval/labeled_sample.jsonl` on every push (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 ### Cases
 
@@ -278,6 +283,12 @@ Related alerts pile up fast — the same compromised account tripping three rule
 | `POST /webhook/crowdstrike` | CrowdStrike Falcon `DetectionSummaryEvent` from the Event Streams API or a webhook |
 | `POST /webhook/osquery` | osquery differential result — from Fleet or the osquery logger |
 | `POST /webhook/ocsf` | OCSF (Open Cybersecurity Schema Framework) event — e.g. a Detection Finding from any OCSF-speaking producer; native `finding_info.attacks` MITRE data is used directly |
+| `POST /webhook/azure_monitor` | Azure Monitor common alert schema — the Action-Group-webhook format used by KQL-based scheduled analytics rules (Sentinel *incidents* via the Graph Security API instead use `/webhook/m365`) |
+| `POST /webhook/google_secops` | Google Security Operations (Chronicle) rule-detection webhook |
+| `POST /webhook/zeek` | Zeek `notice.log` entry (JSON writer output) |
+| `POST /webhook/sysmon` | Raw Sysmon EventID/EventData JSON (a custom collector or evtx→JSON conversion — Sysmon via Winlogbeat/ECS instead uses `/webhook/elastic`) |
+| `POST /webhook/paloalto` | Palo Alto Networks PAN-OS THREAT log (JSON export via a log forwarding profile) |
+| `POST /webhook/fortinet` | FortiGate UTM/IPS log (JSON via FortiAnalyzer or syslog JSON) |
 | `POST /webhook/generic` | Any JSON — map fields to sift's schema via `GENERIC_FIELD_MAP` in `config.py`, no Python required |
 
 Every source's severity is normalised onto sift's 0–15 scale, so all thresholds and signals work identically regardless of origin. The receipt's first line always explains the mapping, e.g. *"Suricata severity 1 (1=highest) → level 15 of 15"*.
@@ -293,6 +304,12 @@ python cli.py send sample_alerts/m365_alert.json
 python cli.py send sample_alerts/crowdstrike_detection.json
 python cli.py send sample_alerts/osquery_result.json
 python cli.py send sample_alerts/ocsf_finding.json
+python cli.py send sample_alerts/azure_monitor_alert.json
+python cli.py send sample_alerts/google_secops_detection.json
+python cli.py send sample_alerts/zeek_notice.json
+python cli.py send sample_alerts/sysmon_event.json
+python cli.py send sample_alerts/paloalto_threat.json
+python cli.py send sample_alerts/fortinet_utm.json
 python cli.py send sample_alerts/generic_alert.json
 ```
 
@@ -561,7 +578,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-165 tests, zero external dependencies, runs in under 10 seconds. The CI matrix covers Python 3.10, 3.11, and 3.12.
+437 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 

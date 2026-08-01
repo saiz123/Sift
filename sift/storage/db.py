@@ -361,6 +361,21 @@ def recent_distinct_source_ips(src_user, window_hours):
     return {r["src_ip"] for r in rows}
 
 
+def recent_source_ip_events(src_user, window_hours):
+    """
+    (src_ip, received_at) pairs for this user within window_hours, oldest
+    first — feeds the refined impossible-travel min-time-gap signal.
+    """
+    if not src_user:
+        return []
+    cutoff = (
+        dt.datetime.now() - dt.timedelta(hours=window_hours)
+    ).isoformat(timespec="seconds")
+    with _db() as conn:
+        rows = get_backend().recent_source_ip_events(conn, src_user, cutoff)
+    return [(r["src_ip"], r["received_at"]) for r in rows]
+
+
 def user_source_history(src_user, src_ip):
     """
     How many prior alerts mention this user, and has this user + source IP

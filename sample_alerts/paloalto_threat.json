@@ -1,0 +1,19 @@
+{
+  "type": "THREAT",
+  "subtype": "vulnerability",
+  "receive_time": "2026/07/28 10:22:15",
+  "serial": "007000012345",
+  "src": "203.0.113.77",
+  "dst": "10.0.4.15",
+  "srcuser": "corp\\a.chen",
+  "dstuser": "",
+  "app": "web-browsing",
+  "rule": "Allow-Outbound-Web",
+  "threatid": "40033",
+  "threat-name": "SQL Injection Attempt",
+  "category": "sql-injection",
+  "severity": "critical",
+  "direction": "client-to-server",
+  "action": "reset-both",
+  "url": "example.com/login.php?id=1' OR '1'='1"
+}

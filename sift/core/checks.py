@@ -11,8 +11,10 @@ with. No hidden math. Adding a new signal = adding one function to this file
 and listing it in ALL_CHECKS at the bottom.
 """
 
+import collections
 import datetime as dt
 import ipaddress
+import math
 
 import config
 
@@ -36,6 +38,17 @@ def _ip_in_list(ip, entries):
         except ValueError:
             continue
     return False
+
+
+def _shannon_entropy(s):
+    """Bits of entropy per character. Random-looking, high-entropy strings
+    (the payload chunks DNS-tunneling tools stuff into subdomain labels) score
+    high; ordinary words and hostnames score low."""
+    if not s:
+        return 0.0
+    counts = collections.Counter(s)
+    length = len(s)
+    return -sum((n / length) * math.log2(n / length) for n in counts.values())
 
 
 def _wilson_lower_bound(successes, total, z):
@@ -176,6 +189,28 @@ def check_new_source_for_user(alert, ctx):
     )
 
 
+def _min_distinct_ip_gap_minutes(events, current_ip):
+    """Minimum time gap, in minutes, between two consecutive alerts (oldest
+    first, including the not-yet-persisted current one) that came from
+    different source IPs. None if there's nothing to compare against."""
+    if not events:
+        return None
+    timeline = []
+    for src_ip, received_at in events:
+        try:
+            timeline.append((src_ip, dt.datetime.fromisoformat(received_at)))
+        except (TypeError, ValueError):
+            continue
+    timeline.append((current_ip, dt.datetime.now()))
+    timeline.sort(key=lambda pair: pair[1])
+    gaps = [
+        (timeline[i + 1][1] - timeline[i][1]).total_seconds() / 60
+        for i in range(len(timeline) - 1)
+        if timeline[i][0] != timeline[i + 1][0]
+    ]
+    return min(gaps) if gaps else None
+
+
 def check_velocity(alert, ctx):
     user = alert.get("src_user")
     ip = alert.get("src_ip")
@@ -184,12 +219,23 @@ def check_velocity(alert, ctx):
     ips = (ctx.get("recent_ips") or set()) | {ip}
     if len(ips) < config.VELOCITY_IP_THRESHOLD:
         return None
+
+    points = config.WEIGHTS["velocity"]
+    rapid_detail = ""
+    gap = _min_distinct_ip_gap_minutes(ctx.get("recent_ip_events") or [], ip)
+    if gap is not None and gap < config.VELOCITY_MIN_GAP_MINUTES:
+        points += config.WEIGHTS["velocity_rapid_switch_bonus"]
+        rapid_detail = (
+            f" — and switched source IPs within {gap:.1f} minutes, faster "
+            f"than real-world travel would allow"
+        )
+
     return _line(
         "Source-IP velocity",
-        config.WEIGHTS["velocity"],
+        points,
         f"'{user}' alerted from {len(ips)} different source IPs "
         f"({', '.join(sorted(ips))}) within {config.VELOCITY_WINDOW_HOURS}h — "
-        f"possible impossible travel or a shared/stolen credential",
+        f"possible impossible travel or a shared/stolen credential{rapid_detail}",
     )
 
 
@@ -295,6 +341,91 @@ def check_duplicate_flood(alert, ctx):
     )
 
 
+def check_lolbin(alert, ctx):
+    text = (alert.get("command_line") or alert.get("rule_desc") or "").lower()
+    if not text:
+        return None
+    binary_hit = next((b for b in config.LOLBIN_BINARIES if b in text), None)
+    if not binary_hit:
+        return None
+    arg_hit = next((a for a in config.LOLBIN_SUSPICIOUS_ARGS if a in text), None)
+    if not arg_hit:
+        return None
+    return _line(
+        "LOLBin usage",
+        config.WEIGHTS["lolbin"],
+        f"Command line invokes '{binary_hit}' with suspicious argument "
+        f"'{arg_hit}' — a living-off-the-land binary commonly abused to "
+        f"evade detection",
+    )
+
+
+def check_dns_tunneling(alert, ctx):
+    """
+    DNS-tunneling tools (iodine, dnscat2, and friends) stuff base32/base64/
+    hex-encoded payload data into the leftmost DNS label. Char-level Shannon
+    entropy alone can't tell that apart from an ordinary long, multi-word
+    hostname — "static-assets-cdn-us-east-1-prod" scores nearly as high as
+    genuine encoded data, since a hyphenated word list still spreads across
+    many distinct characters. Real encoding alphabets (hex, base32, base64)
+    never use hyphens or underscores, so requiring a hyphen/underscore-free
+    label is a cheap, strong filter that separates the two.
+
+    Known limitation: auto-generated hex/base32 identifiers used legitimately
+    as hostnames (e.g. some cloud-provider CDN distribution names, container
+    IDs) can still look identical to tunneling payloads. No stdlib-only,
+    zero-history heuristic can fully rule that out.
+    """
+    query = alert.get("dns_query")
+    if not query:
+        return None
+    query = str(query)
+    if len(query) < config.DNS_QUERY_MIN_LEN:
+        return None
+    label = query.split(".")[0]
+    if any(c in label for c in "-_"):
+        return None
+    entropy = _shannon_entropy(label)
+    if entropy < config.DNS_ENTROPY_THRESHOLD:
+        return None
+    label_count = query.count(".") + 1
+    return _line(
+        "Possible DNS tunneling",
+        config.WEIGHTS["dns_tunneling"],
+        f"Query '{query}' has a high-entropy leftmost label "
+        f"({entropy:.1f} bits/char over {len(label)} chars, {label_count} "
+        f"labels, {len(query)} chars total) — a common DNS-tunneling pattern",
+    )
+
+
+def check_process_lineage(alert, ctx):
+    parent = (alert.get("parent_process") or "").lower()
+    child = (alert.get("image") or "").lower()
+    if not parent or not child:
+        return None
+
+    for parent_sub, child_sub in config.SUSPICIOUS_LINEAGE:
+        if parent_sub in parent and child_sub in child:
+            return _line(
+                "Suspicious process lineage",
+                config.WEIGHTS["process_lineage"],
+                f"'{child}' was spawned by '{parent}' — a known "
+                f"malicious-macro/social-engineering pattern",
+            )
+
+    if any(p in parent for p in config.OFFICE_OR_BROWSER_PARENTS):
+        lolbin_hit = next((b for b in config.LOLBIN_BINARIES if b in child), None)
+        if lolbin_hit:
+            return _line(
+                "Suspicious process lineage",
+                config.WEIGHTS["process_lineage"],
+                f"'{lolbin_hit}' was spawned by office/browser process "
+                f"'{parent}' — office and browser apps don't normally "
+                f"launch scripting/LOLBin tools",
+            )
+    return None
+
+
 # Order here is the order line items appear on the receipt.
 ALL_CHECKS = [
     check_severity,
@@ -309,6 +440,9 @@ ALL_CHECKS = [
     check_noisy_rule,
     check_rule_drift,
     check_duplicate_flood,
+    check_lolbin,
+    check_dns_tunneling,
+    check_process_lineage,
     check_allowlisted_ip,
     check_allowlisted_user,
     check_allowlisted_hash,

@@ -43,6 +43,7 @@ TECHNIQUE_NAMES = {
     "T1068": "Exploitation for Privilege Escalation",
     "T1070": "Indicator Removal",
     "T1071": "Application Layer Protocol",
+    "T1071.004": "Application Layer Protocol: DNS",
     "T1078": "Valid Accounts",
     "T1090": "Proxy",
     "T1098": "Account Manipulation",
@@ -50,7 +51,11 @@ TECHNIQUE_NAMES = {
     "T1110": "Brute Force",
     "T1136": "Create Account",
     "T1190": "Exploit Public-Facing Application",
+    "T1197": "BITS Jobs",
     "T1204": "User Execution",
+    "T1218.005": "System Binary Proxy Execution: Mshta",
+    "T1218.010": "System Binary Proxy Execution: Regsvr32",
+    "T1218.011": "System Binary Proxy Execution: Rundll32",
     "T1486": "Data Encrypted for Impact",
     "T1489": "Service Stop",
     "T1505.003": "Server Software Component: Web Shell",
@@ -107,7 +112,18 @@ KEYWORD_TECHNIQUES = {
     "web shell": "T1505.003",
     "webshell": "T1505.003",
     "process injection": "T1055",
+    "createremotethread": "T1055",
+    "process hollowing": "T1055",
     "impossible travel": "T1078",
+    "mshta": "T1218.005",
+    "regsvr32": "T1218.010",
+    "rundll32": "T1218.011",
+    "bitsadmin": "T1197",
+    "bits job": "T1197",
+    "certutil": "T1105",
+    "dns tunnel": "T1071.004",
+    "dns tunneling": "T1071.004",
+    "scanned": "T1046",
     "disabled antivirus": "T1562",
     "defender disabled": "T1562",
     "service stopped": "T1489",
@@ -159,7 +175,22 @@ def _native_techniques(raw):
             if uid:
                 found.append(uid)
 
-    return [str(t).upper() for t in found]
+    # Google SecOps (Chronicle): YARA-L rules sometimes tag a detection with
+    # MITRE data in detection[].ruleLabels — not a standardized shape across
+    # rule authors, so this is best-effort: either a bare technique-ID string,
+    # or a {"key": ..., "value": ...} pair whose key mentions "mitre". Any
+    # candidate that isn't a real technique ID is silently dropped by the
+    # final validation below, so a wrong guess here is harmless.
+    for detection in _as_list(raw.get("detection")):
+        if not isinstance(detection, dict):
+            continue
+        for label in _as_list(detection.get("ruleLabels")):
+            if isinstance(label, str):
+                found.append(label)
+            elif isinstance(label, dict) and "mitre" in str(label.get("key", "")).lower():
+                found.append(label.get("value"))
+
+    return [str(t).upper() for t in found if t]
 
 
 def map_techniques(alert):

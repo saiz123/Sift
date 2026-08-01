@@ -1,0 +1,25 @@
+{
+  "id": "de_1234567890abcdef",
+  "type": "RULE_DETECTION",
+  "createdTime": "2026-07-28T10:00:00Z",
+  "detectionTime": "2026-07-28T09:58:00Z",
+  "detection": [
+    {
+      "ruleId": "ru_abcdef12-3456-7890-abcd-ef1234567890",
+      "ruleName": "Suspicious PowerShell Encoded Command",
+      "ruleVersion": "ru_abcdef12-3456-7890-abcd-ef1234567890@v_1234567890_000000",
+      "alertState": "ALERTING",
+      "ruleType": "SINGLE_EVENT",
+      "description": "Detects execution of PowerShell with a base64-encoded command, commonly used to obfuscate malicious payloads.",
+      "severity": "HIGH",
+      "urlBackToProduct": "https://chronicle.security/detection/de_1234567890abcdef",
+      "detectionFields": [
+        { "key": "principal_hostname", "value": "ws-1042" },
+        { "key": "principal_ip", "value": "10.0.5.22" },
+        { "key": "principal_user_userid", "value": "j.doe" },
+        { "key": "target_hostname", "value": "ws-1042" }
+      ]
+    }
+  ],
+  "collectionElements": []
+}

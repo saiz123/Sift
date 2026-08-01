@@ -1,0 +1,18 @@
+{
+  "ts": 1783958400.123456,
+  "uid": "C4x2Vs2rGvNyeWpX4h",
+  "id.orig_h": "192.168.4.129",
+  "id.orig_p": 52344,
+  "id.resp_h": "45.146.165.37",
+  "id.resp_p": 445,
+  "fuid": "-",
+  "note": "Scan::Address_Scan",
+  "msg": "192.168.4.129 scanned at least 15 unique hosts on port 445/tcp in 0m1s",
+  "sub": "",
+  "src": "192.168.4.129",
+  "dst": "45.146.165.37",
+  "p": 445,
+  "peer_descr": "zeek-sensor-01",
+  "actions": ["Notice::ACTION_LOG"],
+  "suppress_for": 3600.0
+}

@@ -49,6 +49,7 @@ def _build_local_context(alert):
         ),
         "user_history": db.user_source_history(alert.get("src_user"), alert.get("src_ip")),
         "recent_ips": db.recent_distinct_source_ips(alert.get("src_user"), config.VELOCITY_WINDOW_HOURS),
+        "recent_ip_events": db.recent_source_ip_events(alert.get("src_user"), config.VELOCITY_WINDOW_HOURS),
         "ip_intel": None,
         "ip_feed_hit": None,
         "hash_intel": None,

@@ -19,6 +19,18 @@ import urllib.request
 def _guess_endpoint(raw):
     if not isinstance(raw, dict):
         return "/webhook/wazuh"
+    if raw.get("schemaId") == "azureMonitorCommonAlertSchema":
+        return "/webhook/azure_monitor"
+    if raw.get("type") == "RULE_DETECTION" and "detection" in raw:
+        return "/webhook/google_secops"
+    if "note" in raw and "id.orig_h" in raw:
+        return "/webhook/zeek"
+    if "EventID" in raw and "Image" in raw:
+        return "/webhook/sysmon"
+    if raw.get("type") == "THREAT":
+        return "/webhook/paloalto"
+    if "devid" in raw and "logdesc" in raw:
+        return "/webhook/fortinet"
     if "schemaVersion" in raw and "type" in raw and "severity" in raw:
         return "/webhook/guardduty"
     if "vendorInformation" in raw or "azureTenantId" in raw:

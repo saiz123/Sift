@@ -9,9 +9,13 @@ third-party dependencies on the default path, no AI-model dependency, no paid
 API, no ongoing cost, single-tenant by design. Optional self-hosted
 integrations (Postgres, TheHive, ServiceNow) are fine — never required.
 
-**Status:** Phase 1 complete. Phase 2 in progress — 2.1 (backend seam) and
-2.2 (split SQL from policy) done. Full suite green at 340. Next: 2.3
-(implement the Postgres backend behind the interface).
+**Status:** Phase 1 complete. Phase 2.1 and 2.2 are on `main`; 2.3 (Postgres
+backend + concurrency) is complete and awaiting merge in PR #6 (branch
+`phase-2.3-postgres`). Phase 3 (detection & data-source breadth) is complete
+on this branch (`phase-3-detection-breadth`) — all four tracks landed: 6 new
+normalizers, 4 new scoring signals, the eval/CI precision-recall gate, and
+ATT&CK keyword expansion. Full suite green at 437. Next: merge both open PRs,
+then start Phase 4 (team workflow & UX).
 
 ---
 
@@ -106,15 +110,26 @@ Done incrementally, each step keeping the suite green.
 - [ ] Replace `BEGIN IMMEDIATE` writer-serialization with row-level locking.
 - [ ] Run the full suite against both backends; add a concurrency test.
 
-## Phase 3 — Detection & data-source breadth (features)
+## Phase 3 — Detection & data-source breadth (features)  ✅ DONE
 
-- [ ] New normalizers: Sentinel/Azure Monitor, Google SecOps, Zeek, Sysmon,
+Detailed per-track breakdown (exact field mappings, chunk order, config knobs):
+[`goals/`](goals/README.md).
+
+- [x] New normalizers: Sentinel/Azure Monitor, Google SecOps, Zeek, Sysmon,
       Palo Alto/Fortinet (each: `normalize_*` fn + route + sample + tests).
-- [ ] New stdlib scoring signals: DNS-tunneling entropy, LOLBin keywords,
+      See [goals/phase3-normalizers.md](goals/phase3-normalizers.md). All 6
+      landed; full suite green at 397.
+- [x] New stdlib scoring signals: DNS-tunneling entropy, LOLBin keywords,
       process-lineage anomaly, refined impossible-travel.
-- [ ] Grow `eval/labeled_sample.jsonl`; wire `cli.py eval` into CI as a
-      precision/recall gate.
-- [ ] Expand the ATT&CK keyword table.
+      See [goals/phase3-scoring-signals.md](goals/phase3-scoring-signals.md).
+      All 4 landed; full suite green at 426.
+- [x] Grow `eval/labeled_sample.jsonl`; wire `cli.py eval` into CI as a
+      precision/recall gate. See [goals/phase3-eval-ci.md](goals/phase3-eval-ci.md).
+      12 -> 24 examples; triage recall 0.833 -> 0.917 on the real engine.
+- [x] Expand the ATT&CK keyword table.
+      See [goals/phase3-attack-keywords.md](goals/phase3-attack-keywords.md).
+      9 new keywords, 5 new technique names, Google SecOps native-ID branch.
+      Full suite green at 437.
 
 ## Phase 4 — Team workflow & UX (features)
 

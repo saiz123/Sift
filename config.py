@@ -68,6 +68,11 @@ WEIGHTS = {
     # GeoIP database needed).
     "velocity": 35,
 
+    # Bonus added on top of "velocity" when two of those distinct-IP alerts
+    # are separated by less than VELOCITY_MIN_GAP_MINUTES — the tighter the
+    # gap, the less plausible real travel becomes, regardless of raw IP count.
+    "velocity_rapid_switch_bonus": 20,
+
     # The source IP is on your trusted allowlist — strong pull toward junk.
     "allowlisted_ip": -60,
 
@@ -92,6 +97,22 @@ WEIGHTS = {
     # a behavioural change worth a second look, whether that's the rule
     # turning noisy or a real incident causing a burst.
     "rule_drift": 10,
+
+    # Command line names a known "living-off-the-land" binary together with a
+    # suspicious argument pattern (encoded/hidden execution, download-and-run).
+    # See LOLBIN_BINARIES / LOLBIN_SUSPICIOUS_ARGS.
+    "lolbin": 30,
+
+    # A DNS query's leftmost label looks like encoded payload data rather than
+    # a hostname — long and high-entropy. See DNS_ENTROPY_THRESHOLD /
+    # DNS_QUERY_MIN_LEN.
+    "dns_tunneling": 40,
+
+    # A process was spawned by a parent that shouldn't normally spawn it — an
+    # Office/PDF/browser app launching a script interpreter or LOLBin, the
+    # classic malicious-macro/social-engineering pattern. See
+    # SUSPICIOUS_LINEAGE / OFFICE_OR_BROWSER_PARENTS.
+    "process_lineage": 35,
 }
 
 # ---------------------------------------------------------------------------
@@ -167,9 +188,15 @@ MIN_OBSERVATIONS_FOR_USER_HISTORY = 3
 # distinct source IPs within VELOCITY_WINDOW_HOURS, that's the same shape of
 # anomaly "impossible travel" rules look for — just measured in IP diversity
 # over time instead of geographic distance.
+#
+# Refinement: IP count alone treats "3 IPs across an hour" the same as "3 IPs
+# in 90 seconds," but the second is far more implausible. If two of those
+# alerts (from different IPs) land within VELOCITY_MIN_GAP_MINUTES of each
+# other, a bonus is added on top — still pure IP-set/timestamp math, no GeoIP.
 # ---------------------------------------------------------------------------
 VELOCITY_WINDOW_HOURS = 1
 VELOCITY_IP_THRESHOLD = 3
+VELOCITY_MIN_GAP_MINUTES = 10
 
 # ---------------------------------------------------------------------------
 # Rule drift.
@@ -183,6 +210,62 @@ VELOCITY_IP_THRESHOLD = 3
 DRIFT_WINDOW_HOURS = 24
 DRIFT_SPIKE_MULTIPLIER = 3
 DRIFT_MIN_LIFETIME_ALERTS = 5
+
+# ---------------------------------------------------------------------------
+# LOLBin ("living-off-the-land binary") detection.
+#
+# Flags a command line that both names one of these binaries — legitimate
+# Windows tools frequently abused to download, decode, or execute payloads
+# while evading AV signature matches — AND carries one of the suspicious
+# argument patterns. Requiring both keeps ordinary, benign use of e.g.
+# powershell.exe from tripping the signal on its own.
+# ---------------------------------------------------------------------------
+LOLBIN_BINARIES = [
+    "powershell.exe", "certutil.exe", "mshta.exe", "rundll32.exe",
+    "regsvr32.exe", "bitsadmin.exe", "wmic.exe", "cscript.exe",
+    "wscript.exe", "msbuild.exe", "installutil.exe",
+]
+LOLBIN_SUSPICIOUS_ARGS = [
+    "-enc", "-encodedcommand", "-nop", "-windowstyle hidden",
+    "downloadstring", "iex", "frombase64string", "/i:http",
+    "bitsadmin /transfer",
+]
+
+# ---------------------------------------------------------------------------
+# DNS-tunneling detection.
+#
+# Legitimate hostnames are short, low-entropy, and dictionary-ish; tunneling
+# tools (iodine, dnscat2, and friends) stuff base32/base64/hex-encoded payload
+# data into the leftmost DNS label, which reads as long and high-entropy.
+# Query length, label entropy, and a hyphen/underscore-free label (real
+# encoding alphabets never use either — see check_dns_tunneling) must all
+# line up together; any one alone isn't enough.
+# ---------------------------------------------------------------------------
+DNS_ENTROPY_THRESHOLD = 3.5   # bits/char, over the leftmost label
+DNS_QUERY_MIN_LEN = 40        # total query length, dots included
+
+# ---------------------------------------------------------------------------
+# Process-lineage anomaly detection.
+#
+# Two patterns, matched case-insensitively as substrings against a process's
+# image path: SUSPICIOUS_LINEAGE is specific (parent, child) pairs that are
+# well-known malicious-macro/social-engineering combinations by themselves;
+# OFFICE_OR_BROWSER_PARENTS backs a more general rule — any of these parents
+# spawning a known LOLBin (see LOLBIN_BINARIES) is suspicious even for a
+# (parent, child) pair not explicitly listed below.
+# ---------------------------------------------------------------------------
+SUSPICIOUS_LINEAGE = [
+    ("winword.exe", "powershell.exe"),
+    ("excel.exe", "cmd.exe"),
+    ("outlook.exe", "wscript.exe"),
+    ("acrobat.exe", "cmd.exe"),
+    ("chrome.exe", "powershell.exe"),
+]
+OFFICE_OR_BROWSER_PARENTS = [
+    "winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe",
+    "acrobat.exe", "acrord32.exe",
+    "chrome.exe", "firefox.exe", "msedge.exe",
+]
 
 # ---------------------------------------------------------------------------
 # Case correlation.
