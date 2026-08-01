@@ -279,6 +279,15 @@ CASE_WINDOW_HOURS = 4
 CASE_MIN_ALERTS = 2
 
 # ---------------------------------------------------------------------------
+# CSV export (GET /export.csv).
+#
+# A hard cap, not true pagination — the export is meant for "the queue I'm
+# looking at right now", not a full-history dump. Rows exclude raw_json/
+# receipt_json, so even at the cap this stays a few MB.
+# ---------------------------------------------------------------------------
+EXPORT_MAX_ROWS = int(os.environ.get("SIFT_EXPORT_MAX_ROWS", "50000"))
+
+# ---------------------------------------------------------------------------
 # MITRE ATT&CK technique tagging.
 #
 # Alerts are tagged with ATT&CK technique IDs (T1110, T1003, ...) shown on the

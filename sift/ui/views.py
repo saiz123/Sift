@@ -68,6 +68,7 @@ kbd { font-family:var(--mono); font-size:10px; border:1px solid var(--line);
 .chip.snoozed .n { color:var(--accent); }
 
 /* search */
+.search-row { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
 .search { display:flex; gap:8px; align-items:center; }
 .search input[type=search], .search select { font-family:var(--mono); font-size:13px;
   padding:9px 12px; border-radius:8px; border:1px solid var(--line);
@@ -120,6 +121,11 @@ td.num.v-junk      { color:var(--junk); }
 .bulk-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap;
   margin-top:14px; }
 .bulk-actions .bulk-label { font-size:13px; color:var(--muted); }
+.bulk-actions select, .bulk-actions input[type=text] { font-family:var(--mono); font-size:12.5px;
+  padding:9px 11px; border-radius:8px; border:1px solid var(--line);
+  background:var(--slate-850); color:var(--text); }
+.bulk-actions input[type=text] { width:170px; }
+.bulk-actions input[type=text]::placeholder { color:var(--faint); }
 td.mono, .mono { font-family:var(--mono); }
 .rule-desc { color:var(--muted); font-size:12.5px; margin-top:2px; max-width:340px; }
 .num { text-align:right; font-family:var(--mono); font-weight:600; font-variant-numeric:tabular-nums; }
@@ -211,8 +217,11 @@ td.mono, .mono { font-family:var(--mono); }
 
 /* snooze */
 .snooze { margin-top:24px; }
-.snooze form { display:flex; gap:12px; flex-wrap:wrap; }
+.snooze form { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
 .snooze .decided { margin-bottom:12px; }
+.snooze input[type=text] { font-family:var(--mono); font-size:13px; padding:9px 12px;
+  border-radius:8px; border:1px solid var(--line); background:var(--slate-850); color:var(--text); }
+.snooze input[type=text]::placeholder { color:var(--faint); }
 
 /* audit timeline */
 .timeline { margin-top:24px; }
@@ -398,7 +407,38 @@ def _alert_row_html(a, href):
     )
 
 
-def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=None, snoozed_n=0, username=None, csrf_token="", is_admin=False, page_n=1, has_next=False, assigned=None, my_open_n=0, saved_filters=None):
+def _bulk_actions_html(active_users=None, can_bulk_assign=False, can_bulk_snooze=False):
+    """The 'With selected:' action bar shared by the dashboard and case pages
+    — real/false-alarm always available, reassign/snooze added when the
+    session has those capabilities. Reassign and snooze buttons use
+    formaction to submit the same checked ids to a different route without a
+    second form (and the checkbox selection) to keep in sync."""
+    parts = [
+        '<span class="bulk-label">With selected:</span>',
+        '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Real threat</button>',
+        '<button class="btn fp" type="submit" name="analyst_verdict" value="false_positive">False alarm</button>',
+    ]
+    if can_bulk_assign and active_users:
+        options = "".join(
+            f'<option value="{_esc(u["username"])}">{_esc(u["username"])}</option>' for u in active_users
+        )
+        parts.append(
+            '<select name="username" title="reassign to">'
+            '<option value="">reassign to…</option>' + options + "</select>"
+            '<button class="btn" type="submit" formaction="/bulk-assign">Reassign</button>'
+        )
+    if can_bulk_snooze:
+        parts.append(
+            '<input type="text" name="reason" placeholder="snooze reason (optional)">'
+            '<select name="hours" title="snooze for">'
+            '<option value="1">1h</option><option value="4">4h</option>'
+            '<option value="24" selected>24h</option><option value="168">7d</option></select>'
+            '<button class="btn" type="submit" formaction="/bulk-snooze">Snooze</button>'
+        )
+    return '<div class="bulk-actions">' + "".join(parts) + "</div>"
+
+
+def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=None, snoozed_n=0, username=None, csrf_token="", is_admin=False, page_n=1, has_next=False, assigned=None, my_open_n=0, saved_filters=None, active_users=None, can_bulk_assign=False, can_bulk_snooze=False):
     chips = []
     chip_defs = [
         (None, "all", sum(counts.values()), ""),
@@ -454,6 +494,7 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
 
     filter_qs = _filter_qs(active_filter, q, snoozed, age, assigned)
     detail_suffix = f"?{filter_qs}" if filter_qs else ""
+    export_link = f'<a class="back" href="/export.csv{"?" + filter_qs if filter_qs else ""}">Export CSV</a>'
 
     saved_views = ""
     if username:
@@ -508,11 +549,8 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
             "<th>Time</th><th>Source</th><th>Rule</th><th>Target</th><th>Source IP</th>"
             "<th style=\"text-align:right\">Score</th><th>Verdict</th>"
             "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
-            '<div class="bulk-actions"><span class="bulk-label">With selected:</span>'
-            '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Real threat</button>'
-            '<button class="btn fp" type="submit" name="analyst_verdict" value="false_positive">False alarm</button>'
-            "</div>"
-            "<script>"
+            + _bulk_actions_html(active_users, can_bulk_assign, can_bulk_snooze)
+            + "<script>"
             "document.getElementById('select-all').addEventListener('change',function(e){"
             "document.querySelectorAll('input[name=\"ids\"]').forEach(function(c){c.checked=e.target.checked;});"
             "});"
@@ -573,7 +611,8 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
         pager = ('<div style="display:flex;gap:16px;justify-content:center;margin-top:16px">'
                  + "".join(links) + "</div>")
 
-    toolbar = '<div class="toolbar"><div class="chips">' + "".join(chips) + "</div>" + search + "</div>"
+    toolbar = ('<div class="toolbar"><div class="chips">' + "".join(chips) + "</div>"
+               + '<div class="search-row">' + search + export_link + "</div></div>")
     hint = '<div class="hint">j/k or &uarr;/&darr; select &middot; enter open &middot; / search</div>' if alerts else ""
     body = _masthead(
         '<a class="back" href="/cases">Cases</a> <a class="back" href="/metrics">Metrics</a>',
@@ -627,7 +666,7 @@ def render_cases(cases, username=None, is_admin=False):
     return page("sift — cases", body)
 
 
-def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin=False, can_assign=False):
+def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin=False, can_assign=False, active_users=None, can_bulk_assign=False, can_bulk_snooze=False):
     rollup = min((a["verdict"] for a in alerts), key=lambda v: _VERDICT_RANK.get(v, 2)) if alerts else "JUNK"
     vc = VERDICT_CLASS.get(rollup, "")
     label = DIMENSION_LABEL.get(dimension, dimension)
@@ -650,11 +689,8 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
         "<th>Time</th><th>Source</th><th>Rule</th><th>Target</th><th>Source IP</th>"
         "<th style=\"text-align:right\">Score</th><th>Verdict</th>"
         "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
-        '<div class="bulk-actions"><span class="bulk-label">With selected:</span>'
-        '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Real threat</button>'
-        '<button class="btn fp" type="submit" name="analyst_verdict" value="false_positive">False alarm</button>'
-        "</div>"
-        "<script>"
+        + _bulk_actions_html(active_users, can_bulk_assign, can_bulk_snooze)
+        + "<script>"
         "document.getElementById('select-all').addEventListener('change',function(e){"
         "document.querySelectorAll('input[name=\"ids\"]').forEach(function(c){c.checked=e.target.checked;});"
         "});"
@@ -812,10 +848,12 @@ def _snooze_html(alert, filter_qs="", csrf_token=""):
         except ValueError:
             active = False
     if active:
+        reason = alert.get("snooze_reason")
+        reason_html = f" &mdash; {_esc(reason)}" if reason else ""
         return (
             '<div class="snooze">'
             f'<div class="decided">Snoozed until <b>{_esc(_fmt_time(snoozed_until))}</b>'
-            " &mdash; hidden from the queue until then.</div>"
+            f" &mdash; hidden from the queue until then.{reason_html}</div>"
             f'<form method="post" action="/alert/{aid}/unsnooze">'
             + csrf + hidden
             + '<button class="btn" type="submit">Wake now</button>'
@@ -825,7 +863,8 @@ def _snooze_html(alert, filter_qs="", csrf_token=""):
         '<div class="snooze"><p class="panel-label">Snooze</p>'
         f'<form method="post" action="/alert/{aid}/snooze">'
         + csrf + hidden
-        + '<button class="btn" name="hours" value="1">1h</button>'
+        + '<input type="text" name="reason" placeholder="reason (optional)" style="margin-right:4px">'
+        '<button class="btn" name="hours" value="1">1h</button>'
         '<button class="btn" name="hours" value="4">4h</button>'
         '<button class="btn" name="hours" value="24">24h</button>'
         '<button class="btn" name="hours" value="168">7d</button>'

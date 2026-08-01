@@ -22,7 +22,9 @@ from .handlers.feedback import (
     handle_login, handle_logout,
     handle_feedback, handle_snooze, handle_unsnooze, handle_bulk_feedback,
     handle_claim, handle_unclaim, handle_case_claim,
+    handle_bulk_assign, handle_bulk_snooze,
 )
+from .handlers.export import handle_export_csv
 from .handlers.users import (
     handle_users_page, handle_account_page,
     handle_user_create, handle_user_role, handle_user_password,
@@ -62,13 +64,15 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "sift/1.0"
 
     # --- tiny response helpers --------------------------------------------
-    def _send(self, status, body, content_type="text/html; charset=utf-8"):
+    def _send(self, status, body, content_type="text/html; charset=utf-8", extra_headers=None):
         payload = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        for name, value in (extra_headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(payload)
@@ -228,6 +232,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/audit":
             return handle_audit_page(self, parsed, sess)
 
+        if path == "/export.csv":
+            return handle_export_csv(self, parsed, sess)
+
         if path == "/account":
             return handle_account_page(self, parsed, sess)
 
@@ -286,6 +293,12 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/bulk-feedback":
             return handle_bulk_feedback(self)
+
+        if path == "/bulk-assign":
+            return handle_bulk_assign(self)
+
+        if path == "/bulk-snooze":
+            return handle_bulk_snooze(self)
 
         if path == "/saved-filters":
             return handle_save_filter(self)

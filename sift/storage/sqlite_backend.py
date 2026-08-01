@@ -23,6 +23,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     apply_feedback_verdict,
     attack_json_since,
     bulk_assign,
+    bulk_snooze,
     bump_analyst_decisions,
     bump_analyst_overturned,
     cache_get,
@@ -279,6 +280,10 @@ def _migration_006_saved_filters(conn):
     )
 
 
+def _migration_007_snooze_reason(conn):
+    _add_column_if_missing(conn, "alerts", "snooze_reason", "TEXT")
+
+
 def startup_hygiene(conn):
     """Cheap, idempotent invariants enforced on every startup (not one-time
     migrations). Sessions store sha256(token) — 64 lowercase hex chars; any row
@@ -299,6 +304,7 @@ MIGRATIONS = [
     (4, _migration_004_sessions_last_seen),
     (5, _migration_005_pending_enrichments),
     (6, _migration_006_saved_filters),
+    (7, _migration_007_snooze_reason),
 ]
 
 

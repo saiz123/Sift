@@ -361,15 +361,24 @@ def snoozed_count(conn, now):
     ).fetchone()
 
 
-def snooze_alert(conn, alert_id, until_iso):
+def snooze_alert(conn, alert_id, until_iso, reason=None):
     return conn.execute(
-        "UPDATE alerts SET snoozed_until = ? WHERE id = ?", (until_iso, alert_id)
+        "UPDATE alerts SET snoozed_until = ?, snooze_reason = ? WHERE id = ?",
+        (until_iso, reason, alert_id),
     ).rowcount > 0
+
+
+def bulk_snooze(conn, ids, until_iso, reason=None):
+    marks = ",".join("?" * len(ids))
+    conn.execute(
+        f"UPDATE alerts SET snoozed_until = ?, snooze_reason = ? WHERE id IN ({marks})",
+        (until_iso, reason, *ids),
+    )
 
 
 def unsnooze_alert(conn, alert_id):
     return conn.execute(
-        "UPDATE alerts SET snoozed_until = NULL WHERE id = ?", (alert_id,)
+        "UPDATE alerts SET snoozed_until = NULL, snooze_reason = NULL WHERE id = ?", (alert_id,)
     ).rowcount > 0
 
 

@@ -237,6 +237,18 @@ def unassign_alert(alert_id):
         return get_backend().clear_assigned_to(conn, alert_id)
 
 
+def bulk_reassign(ids, username, scopes=None):
+    """Reassign every visible id in one UPDATE; out-of-scope ids are silently
+    dropped (same visibility check as bulk-feedback: get_alert per id)."""
+    backend = get_backend()
+    scope_sql, scope_params = _scope_clause(scopes)
+    with _db() as conn:
+        visible = [i for i in ids if backend.get_alert(conn, i, scope_sql, scope_params)]
+        if visible:
+            backend.bulk_assign(conn, visible, username, _now())
+    return visible
+
+
 def claim_case_alerts(dimension, value, window_hours, username):
     """Claim every member alert of a case in one UPDATE; returns their ids."""
     column = {"user": "src_user", "ip": "src_ip", "target": "target"}.get(dimension)
@@ -346,12 +358,25 @@ def snoozed_count():
     return row["n"]
 
 
-def snooze_alert(alert_id, until_iso):
+def snooze_alert(alert_id, until_iso, reason=None):
     with _db() as conn:
-        ok = get_backend().snooze_alert(conn, alert_id, until_iso)
+        ok = get_backend().snooze_alert(conn, alert_id, until_iso, reason)
     if ok:
-        log_event(alert_id, "snoozed", new_value=until_iso)
+        log_event(alert_id, "snoozed", new_value=f"{until_iso} — {reason}" if reason else until_iso)
     return ok
+
+
+def bulk_snooze(ids, hours, reason=None, scopes=None):
+    """Snooze every visible id in one UPDATE; out-of-scope ids are silently
+    dropped (same visibility check as bulk-feedback: get_alert per id)."""
+    backend = get_backend()
+    until = (dt.datetime.now() + dt.timedelta(hours=hours)).isoformat(timespec="seconds")
+    scope_sql, scope_params = _scope_clause(scopes)
+    with _db() as conn:
+        visible = [i for i in ids if backend.get_alert(conn, i, scope_sql, scope_params)]
+        if visible:
+            backend.bulk_snooze(conn, visible, until, reason)
+    return visible
 
 
 def unsnooze_alert(alert_id):

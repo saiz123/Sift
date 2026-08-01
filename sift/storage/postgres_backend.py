@@ -27,6 +27,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     apply_feedback_verdict,
     attack_json_since,
     bulk_assign,
+    bulk_snooze,
     bump_analyst_decisions,
     bump_analyst_overturned,
     cache_get,
@@ -380,6 +381,10 @@ def _migration_006_saved_filters(conn):
     conn.execute("CREATE INDEX IF NOT EXISTS idx_saved_filters_owner ON saved_filters(owner_username)")
 
 
+def _migration_007_snooze_reason(conn):
+    _add_column_if_missing(conn, "alerts", "snooze_reason", "TEXT")
+
+
 def startup_hygiene(conn):
     """Purge session rows whose token isn't a 64-char lowercase-hex sha256 digest
     (a single regex covers both the length and hex checks the SQLite backend
@@ -395,6 +400,7 @@ MIGRATIONS = [
     (4, _migration_004_sessions_last_seen),
     (5, _migration_005_pending_enrichments),
     (6, _migration_006_saved_filters),
+    (7, _migration_007_snooze_reason),
 ]
 
 

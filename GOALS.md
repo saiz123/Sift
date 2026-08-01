@@ -14,8 +14,8 @@ SQL from policy), and 2.3 (Postgres backend + concurrency) all done and merged
 via PR #6. Phase 3 (detection & data-source breadth) complete and merged via
 PR #7 — 6 new normalizers, 4 new scoring signals, the eval/CI precision-recall
 gate, and ATT&CK keyword expansion. Phase 4 (team workflow & UX) in progress —
-saved filters done (migration 6). Full suite green at 451. Next: bulk actions
-(reassign, snooze-with-reason, CSV export).
+saved filters (migration 6) and bulk actions (migration 7) done. Full suite
+green at 468. Next: case-level triage.
 
 ---
 
@@ -158,7 +158,19 @@ Detailed per-track breakdown (exact field mappings, chunk order, config knobs):
       12 new tests (`tests/test_saved_filters.py`); full suite green at 451.
 - [ ] Case-level triage (verdict/notes/assignment as a unit).
 - [ ] Digest + `smtplib` email notification channels.
-- [ ] Bulk reassign / bulk snooze-with-reason / CSV export.
+- [x] Bulk reassign / bulk snooze-with-reason / CSV export. Migration 7
+      (`alerts.snooze_reason`, shared by single and bulk snooze so a queue
+      never shows some snoozed alerts with a reason and others without).
+      `POST /bulk-assign` (gated on `{bulk, assign}`) and `POST /bulk-snooze`
+      (gated on `{bulk, snooze}`) reuse the same checked-ids form as
+      bulk-feedback via `formaction`, so no second selection UI. Both filter
+      to visible ids before a single bulk UPDATE — out-of-scope ids are
+      silently dropped, same visibility check as bulk-feedback. `GET
+      /export.csv` (auth only, no new capability — it's exactly what the
+      requesting session's dashboard already shows) streams the current
+      filtered queue as CSV, capped at `EXPORT_MAX_ROWS` (default 50,000),
+      excluding `raw_json`/`receipt_json`. 17 new tests
+      (`tests/test_bulk_actions.py`); full suite green at 468.
 
 ---
 
