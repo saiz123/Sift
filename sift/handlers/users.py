@@ -66,11 +66,13 @@ def handle_users_page(h, parsed, sess):
 
 def handle_account_page(h, parsed, sess):
     params = urllib.parse.parse_qs(parsed.query)
+    user = db.get_user(sess["username"]) if sess["username"] else None
     h._send(200, views.render_account(
         sess["username"], sess["role"],
         csrf_token=sess["csrf_token"],
         error=params.get("error", [None])[0],
         notice=params.get("notice", [None])[0],
+        email=(user or {}).get("email") or "",
     ))
 
 
@@ -274,3 +276,22 @@ def handle_account_password(h):
     db.delete_sessions_for(sess["username"])
     db.log_event(0, "user_password_changed", actor=sess["username"])
     h._redirect("/login")
+
+
+def handle_account_email(h):
+    form = _read_form(h)
+    if form is None:
+        return
+    sess = h._require_auth()
+    if sess is None:
+        return
+    if not h._check_csrf(form, sess):
+        return h._send(403, views.page("Forbidden", "<p>CSRF token invalid. Please reload the page.</p>"))
+    if not sess["username"]:
+        return _redirect_msg(h, "/account", error="No account in dev no-auth mode.")
+    email = form.get("email", [""])[0].strip()
+    if email and ("@" not in email or " " in email or len(email) > 254):
+        return _redirect_msg(h, "/account", error="That doesn't look like a valid email address.")
+    db.update_user_email(sess["username"], email)
+    db.log_event(0, "user_email_changed", actor=sess["username"])
+    _redirect_msg(h, "/account", notice="Email saved.")

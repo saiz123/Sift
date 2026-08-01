@@ -112,7 +112,7 @@ Sessions are stored in the database **hashed** (a DB read yields no usable sessi
 After the first admin exists, everything else happens in the UI:
 
 - **`/users`** (admins) — create accounts, change roles, reset passwords, deactivate/reactivate accounts, and manage visibility scopes. Role changes apply to live sessions immediately; a password reset signs that user out everywhere. The last *active* admin can't be demoted or deactivated, and you can't deactivate yourself.
-- **`/account`** (everyone) — change your own password; requires the current one and ends all your sessions.
+- **`/account`** (everyone) — change your own password (requires the current one and ends all your sessions) and set your email for the [digest](#digest-email-periodic-not-per-event), if enabled.
 - **`/audit`** (admins) — the full audit trail: sign-ins, verdicts, admin actions, access denials, with actor/action filters and pagination. `SIFT_AUDIT_RETENTION_DAYS` (default 365) purges older events at startup.
 
 Retire accounts by **deactivating** them, not deleting: sessions end immediately, sign-in is refused, and audit history keeps its author. Hard delete is only offered on already-deactivated accounts. A locked-out admin recovers with `python cli.py reset-password <user> [--activate]`.
@@ -123,6 +123,9 @@ Retire accounts by **deactivating** them, not deleting: sessions end immediately
 - **`/me`** is your personal queue — open alerts assigned to you, oldest first — linked from the masthead with a live count. Dashboard chips filter by **mine / unassigned**.
 - **Visibility scopes** (optional, per user): admins can restrict a user to alerts matching `source` / `target` / `rule` substrings (OR across rows; no rows = sees everything). Scoped users can't view *or decide* out-of-scope alerts, so they can't move the learning loop for rules they can't see.
 - **Analyst trust**: when one analyst's verdict is reversed by a colleague, that's an overturn against the original decider. Each analyst's contribution to a rule's false-alarm tally is weighted by the Wilson lower bound of their non-overturned rate — dampen-only (never above 1.0, floored at `SIFT_ANALYST_TRUST_FLOOR`, neutral until `SIFT_ANALYST_TRUST_MIN_DECISIONS` decisions). Weights are visible on `/users`, and every analyst sees their own number on `/me`. `SIFT_ANALYST_TRUST=0` turns it off.
+- **Saved filters**: name and save your current dashboard filter (verdict, search, age, mine/unassigned) from the toolbar, then reapply it with one click from the same spot. Private per user — nobody sees another analyst's saved views. Re-saving under an existing name updates it in place.
+- **Bulk actions**: select multiple alerts (dashboard or a case) and reassign them to any active user or snooze them with a shared reason, in one action — same select-all/keyboard-nav table used for bulk feedback, just a different button. `bulk` + `assign` / `bulk` + `snooze` capabilities gate each independently.
+- **Export CSV**: the "Export CSV" link next to the search box downloads exactly the alerts your current filter shows (verdict, search, age, mine/unassigned all apply), capped at `SIFT_EXPORT_MAX_ROWS` (default 50,000).
 
 ### Reverse-proxy authentication (SSO escape hatch)
 
@@ -268,6 +271,8 @@ The number that matters most for an auto-closing tool gets its own section: **si
 ### Cases
 
 Related alerts pile up fast — the same compromised account tripping three rules, or one host generating a dozen near-identical detections. `/cases` groups alerts that share a source user, source IP, or target within `CASE_WINDOW_HOURS`, once at least `CASE_MIN_ALERTS` share that value. The case rolls up to the highest verdict among its members; its page has the same bulk-feedback controls as the dashboard.
+
+Membership is always computed live from the alerts themselves, but a case also carries its own lightweight state — **status, assignee, and notes** — created the first time anyone opens or acts on it. **Claim all** assigns the case and every current member in one action; the **notes** box is shared by the team; **Close case** applies a real-threat/false-alarm verdict to every current member and marks the case closed. That closed status is a snapshot, not a lock: an alert that lands in the same bucket afterward keeps its own scorer-assigned verdict — it never silently inherits the case's decision — and the page shows a **"new alerts since closed"** banner with a one-click **Reopen** (audited) rather than reopening automatically.
 
 ---
 
@@ -453,6 +458,23 @@ export SERVICENOW_ASSIGNMENT_GROUP="Security Operations"   # optional
 
 Opens a ServiceNow incident for every ESCALATE verdict. Urgency maps from the score (≥ 100 → Critical, ≥ 80 → High, else → Medium).
 
+### Digest email (periodic, not per-event)
+
+The three channels above fire once per ESCALATE, in real time. The digest is different: a periodic roundup of every new ESCALATE/REVIEW alert since the last one, mailed to each analyst who's set an email on `/account` — "what happened since I last checked", not a real-time alert.
+
+```bash
+export SIFT_DIGEST_ENABLED=1
+export SIFT_DIGEST_INTERVAL_HOURS=24        # default 24
+export SMTP_HOST=smtp.example.org
+export SMTP_PORT=587                        # default 587 (STARTTLS)
+export SMTP_USER=...
+export SMTP_PASSWORD=...
+export SMTP_FROM=sift@example.org
+export SMTP_USE_TLS=1                       # 1 = STARTTLS (587), 0 = implicit TLS (465)
+```
+
+Off by default, and a no-op without `SMTP_HOST` set even if enabled. Each recipient's digest is scoped the same way their dashboard is — a scoped analyst never sees an alert their scope wouldn't otherwise show them. sift never bundles a mail server; point it at one you already run.
+
 ---
 
 ## Plugins
@@ -494,6 +516,7 @@ Everything tunable is in [`config.py`](config.py). The main dials:
 | `BUSINESS_START/END` | 8, 18 | Local business hours (24-h clock) |
 | `CASE_WINDOW_HOURS` | 4 | How recent alerts must be to group into a case |
 | `CASE_MIN_ALERTS` | 2 | Minimum alerts sharing a field to form a case |
+| `EXPORT_MAX_ROWS` | 50000 | Hard cap on rows returned by `GET /export.csv` (`SIFT_EXPORT_MAX_ROWS` env var) |
 | `VELOCITY_WINDOW_HOURS` | 1 | Window for impossible-travel IP-count check |
 | `VELOCITY_IP_THRESHOLD` | 3 | Distinct source IPs in that window → flag |
 | `NOISY_RULE_CONFIDENCE_Z` | 1.96 | Wilson interval z-score (higher = slower to penalise) |
@@ -573,9 +596,15 @@ sift/
     attack.py              MITRE ATT&CK technique tagging (native IDs + keyword fallback)
     evaluate.py            detection-effectiveness evaluation (cli.py eval)
     enrich.py              AbuseIPDB / VirusTotal lookups + free bulk IP threat feeds
+    enrichment.py          durable background worker: drains the enrichment queue
+    digest.py              background worker: periodic ESCALATE/REVIEW email digest (opt-in)
 
   storage/
-    db.py                  SQLite: alerts, rule stats, enrichment cache, users, sessions
+    db.py                  storage façade: policy over a pluggable backend (Wilson/trust math,
+                            verdict semantics, scope/audit) — SQLite is the zero-config default
+    sqlite_backend.py      SQLite-specific SQL + migrations
+    postgres_backend.py    Postgres-specific SQL + migrations (opt-in, lazy psycopg import)
+    _queries.py            dialect-portable SQL shared by both backends
 
   ui/
     views.py               dashboard, alert detail, cases, metrics, users, login page
@@ -583,8 +612,11 @@ sift/
   handlers/
     dashboard.py           GET /  /alert/<id>  /cases  /case/<dim>/<val>  /metrics
     webhooks.py            POST /webhook/<source>
-    feedback.py            POST /feedback  /snooze  /unsnooze  /bulk-feedback  /login  /logout
-    users.py               GET/POST /users*  /account*  — admin + self-service accounts
+    feedback.py            POST /feedback  /snooze  /unsnooze  /bulk-feedback  /bulk-assign  /bulk-snooze
+                            /case/<dim>/<val>/claim  /notes  /close  /reopen  /login  /logout
+    users.py               GET/POST /users*  /account*  (including /account/email) — admin + self-service accounts
+    saved_filters.py       POST /saved-filters  /saved-filters/<id>/delete
+    export.py              GET /export.csv
 
 tests/
   test_normalize_wazuh.py         normalizer tests, one file per source
@@ -597,9 +629,13 @@ tests/
   test_webhook_ingest.py       11 end-to-end HTTP round-trip tests
   test_attack_metrics.py       23 ATT&CK tagging + metrics query tests
   test_plugins.py              12 plugin loader / isolation tests
-  test_users.py                11 user-management HTTP round-trip tests
+  test_users.py                14 user-management HTTP round-trip tests
   test_evaluate.py              8 eval-harness tests
   test_cli_eval.py              4 eval CI-gate tests (--min-triage-recall)
+  test_saved_filters.py        12 saved-filter db + HTTP round-trip tests
+  test_bulk_actions.py         17 bulk reassign / snooze / CSV export tests
+  test_case_triage.py          19 case entity + claim/notes/close/reopen tests
+  test_digest.py                18 digest state/build/render + smtplib-mocked send tests
 
 plugins/                   drop .py plugin files here (see plugins/README.md)
 examples/plugins/          working example plugins: signal, normalizer, action
@@ -619,7 +655,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-437 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
+508 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 

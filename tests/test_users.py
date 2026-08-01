@@ -225,6 +225,38 @@ class TestUserManagement(unittest.TestCase):
         )
         self.assertIn("error", headers["Location"])
 
+    def test_account_email_saved_and_shown(self):
+        viewer = _login(self.port, "viewer", "viewerpass1")
+        csrf = _csrf_from(self.port, "/account", viewer)
+        status, headers, _ = _request(
+            self.port, "/account/email", "POST",
+            {"csrf_token": csrf, "email": "viewer@example.org"}, cookie=viewer,
+        )
+        self.assertEqual(status, 303)
+        self.assertIn("notice", headers["Location"])
+        _, _, body = _request(self.port, "/account", cookie=viewer)
+        self.assertIn("viewer@example.org", body)
+        from sift.storage import db
+        self.assertEqual(db.get_user("viewer")["email"], "viewer@example.org")
+        db.update_user_email("viewer", "")  # restore for other tests
+
+    def test_account_email_rejects_invalid(self):
+        viewer = _login(self.port, "viewer", "viewerpass1")
+        csrf = _csrf_from(self.port, "/account", viewer)
+        _, headers, _ = _request(
+            self.port, "/account/email", "POST",
+            {"csrf_token": csrf, "email": "not-an-email"}, cookie=viewer,
+        )
+        self.assertIn("error", headers["Location"])
+
+    def test_account_email_requires_csrf(self):
+        viewer = _login(self.port, "viewer", "viewerpass1")
+        status, _, _ = _request(
+            self.port, "/account/email", "POST",
+            {"email": "viewer@example.org"}, cookie=viewer,
+        )
+        self.assertEqual(status, 403)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,10 @@ from ._utils import _parse_filter, _filter_qs, _neighbor_ids, _resolve_assigned
 PAGE_SIZE = 50
 
 
+def _active_users():
+    return [u for u in db.list_users() if u["is_active"]]
+
+
 def handle_dashboard(h, parsed, sess):
     params = urllib.parse.parse_qs(parsed.query)
     verdict, q, snoozed, age_hours, assigned = _parse_filter(params)
@@ -27,6 +31,8 @@ def handle_dashboard(h, parsed, sess):
     )
     has_next = len(alerts) > PAGE_SIZE
     alerts = alerts[:PAGE_SIZE]
+    can_bulk_assign = {"bulk", "assign"} <= sess["caps"]
+    can_bulk_snooze = {"bulk", "snooze"} <= sess["caps"]
     h._send(200, views.render_dashboard(
         alerts, db.verdict_counts(), verdict, q,
         snoozed=snoozed, age=age_hours, snoozed_n=db.snoozed_count(),
@@ -35,6 +41,9 @@ def handle_dashboard(h, parsed, sess):
         page_n=page_n, has_next=has_next,
         assigned=assigned,
         my_open_n=db.count_my_open(sess["username"]) if sess["username"] else 0,
+        saved_filters=db.list_saved_filters(sess["username"]) if sess["username"] else [],
+        active_users=_active_users() if can_bulk_assign else None,
+        can_bulk_assign=can_bulk_assign, can_bulk_snooze=can_bulk_snooze,
     ))
 
 
@@ -98,9 +107,16 @@ def handle_case(h, dimension, value, sess):
                                  scopes=sess["scopes"])
     if not alerts:
         return h._send(404, views.page("Not found", "<p>No such case.</p>"))
+    case = db.get_or_create_case(dimension, value)
+    can_bulk_assign = {"bulk", "assign"} <= sess["caps"]
+    can_bulk_snooze = {"bulk", "snooze"} <= sess["caps"]
     h._send(200, views.render_case(
         dimension, value, alerts,
         username=sess["username"], csrf_token=sess["csrf_token"],
         is_admin=(sess["role"] == "admin"),
         can_assign=("assign" in sess["caps"]),
+        can_close=("triage" in sess["caps"]),
+        case=case,
+        active_users=_active_users() if can_bulk_assign else None,
+        can_bulk_assign=can_bulk_assign, can_bulk_snooze=can_bulk_snooze,
     ))

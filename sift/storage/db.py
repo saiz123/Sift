@@ -237,18 +237,85 @@ def unassign_alert(alert_id):
         return get_backend().clear_assigned_to(conn, alert_id)
 
 
-def claim_case_alerts(dimension, value, window_hours, username):
-    """Claim every member alert of a case in one UPDATE; returns their ids."""
-    column = {"user": "src_user", "ip": "src_ip", "target": "target"}.get(dimension)
+def bulk_reassign(ids, username, scopes=None):
+    """Reassign every visible id in one UPDATE; out-of-scope ids are silently
+    dropped (same visibility check as bulk-feedback: get_alert per id)."""
+    backend = get_backend()
+    scope_sql, scope_params = _scope_clause(scopes)
+    with _db() as conn:
+        visible = [i for i in ids if backend.get_alert(conn, i, scope_sql, scope_params)]
+        if visible:
+            backend.bulk_assign(conn, visible, username, _now())
+    return visible
+
+
+_CASE_DIMENSION_COLUMNS = {"user": "src_user", "ip": "src_ip", "target": "target"}
+
+
+def _case_member_ids(dimension, value, window_hours):
+    """Every current member id, unscoped — callers that must respect
+    visibility scopes (assign_case, close_case) filter afterward via
+    bulk_reassign/bulk_apply_feedback, the same way bulk actions elsewhere do."""
+    column = _CASE_DIMENSION_COLUMNS.get(dimension)
     if column is None:
         return []
     cutoff = (dt.datetime.now() - dt.timedelta(hours=window_hours)).isoformat(timespec="seconds")
+    with _db() as conn:
+        return [r["id"] for r in get_backend().alerts_in_window(conn, column, value, cutoff)]
+
+
+# --- case entity (status/assignee/notes; membership stays virtual/query-time) -
+
+def get_or_create_case(dimension, value):
+    """Lazily create the case row on first interaction or view, so notes,
+    assignee, and status always have somewhere to persist. Case membership
+    itself is never stored here — it's still computed live from alerts, same
+    as before; this row only holds the case's own collaborative state."""
     backend = get_backend()
     with _db() as conn:
-        ids = [r["id"] for r in backend.alerts_in_window(conn, column, value, cutoff)]
-        if ids:
-            backend.bulk_assign(conn, ids, username, _now())
-    return ids
+        backend.upsert_case(conn, dimension, value, _now())
+        row = backend.get_case(conn, dimension, value)
+    return dict(row) if row else None
+
+
+def assign_case(dimension, value, username, window_hours, scopes=None):
+    """Case-level claim: assign the case itself and every current, visible
+    member alert in one UPDATE. Scoped the same way bulk_reassign is — a
+    scoped user claims only the members they can see, never the whole
+    bucket. A point-in-time claim, not a guarantee about alerts that arrive
+    into this bucket later — matches per-alert claim semantics."""
+    get_or_create_case(dimension, value)
+    ids = _case_member_ids(dimension, value, window_hours)
+    reassigned = bulk_reassign(ids, username, scopes=scopes)
+    with _db() as conn:
+        get_backend().set_case_assigned(conn, dimension, value, username)
+    return reassigned
+
+
+def update_case_notes(dimension, value, notes):
+    get_or_create_case(dimension, value)
+    with _db() as conn:
+        return get_backend().set_case_notes(conn, dimension, value, notes)
+
+
+def close_case(dimension, value, verdict, actor, window_hours, scopes=None):
+    """Close the case and apply verdict to every current, visible member — a
+    snapshot decision. An alert that lands in this (dimension, value) bucket
+    afterward keeps its own scorer-assigned verdict; it never silently
+    inherits a closed case's decision (see get_case_alerts / the "reopen"
+    banner logic in the case handler for the staleness this implies)."""
+    get_or_create_case(dimension, value)
+    ids = _case_member_ids(dimension, value, window_hours)
+    decided = bulk_apply_feedback(ids, verdict, actor=actor, scopes=scopes)
+    with _db() as conn:
+        get_backend().close_case_row(conn, dimension, value, _now())
+    return decided
+
+
+def reopen_case(dimension, value, actor=None):
+    with _db() as conn:
+        get_backend().reopen_case_row(conn, dimension, value)
+    log_event(0, "case_reopened", actor=actor, old_value=f"{dimension}:{value}")
 
 
 def list_my_queue(username, scopes=None):
@@ -283,6 +350,26 @@ def add_scope(username, dimension, pattern):
 def delete_scope(scope_id):
     with _db() as conn:
         return get_backend().delete_scope(conn, scope_id)
+
+
+# --- saved filters ------------------------------------------------------------
+
+def list_saved_filters(owner_username):
+    """A user's own saved dashboard views — never another user's, no
+    capability beyond being logged in (same visibility model as /account)."""
+    with _db() as conn:
+        rows = get_backend().list_saved_filters(conn, owner_username)
+        return [dict(r) for r in rows]
+
+
+def save_filter(owner_username, name, querystring):
+    with _db() as conn:
+        get_backend().upsert_saved_filter(conn, owner_username, name, querystring, _now())
+
+
+def delete_saved_filter(filter_id, owner_username):
+    with _db() as conn:
+        return get_backend().delete_saved_filter(conn, filter_id, owner_username)
 
 
 # --- analyst stats ----------------------------------------------------------
@@ -326,12 +413,25 @@ def snoozed_count():
     return row["n"]
 
 
-def snooze_alert(alert_id, until_iso):
+def snooze_alert(alert_id, until_iso, reason=None):
     with _db() as conn:
-        ok = get_backend().snooze_alert(conn, alert_id, until_iso)
+        ok = get_backend().snooze_alert(conn, alert_id, until_iso, reason)
     if ok:
-        log_event(alert_id, "snoozed", new_value=until_iso)
+        log_event(alert_id, "snoozed", new_value=f"{until_iso} — {reason}" if reason else until_iso)
     return ok
+
+
+def bulk_snooze(ids, hours, reason=None, scopes=None):
+    """Snooze every visible id in one UPDATE; out-of-scope ids are silently
+    dropped (same visibility check as bulk-feedback: get_alert per id)."""
+    backend = get_backend()
+    until = (dt.datetime.now() + dt.timedelta(hours=hours)).isoformat(timespec="seconds")
+    scope_sql, scope_params = _scope_clause(scopes)
+    with _db() as conn:
+        visible = [i for i in ids if backend.get_alert(conn, i, scope_sql, scope_params)]
+        if visible:
+            backend.bulk_snooze(conn, visible, until, reason)
+    return visible
 
 
 def unsnooze_alert(alert_id):
@@ -491,6 +591,17 @@ def record_feedback(alert_id, analyst_verdict, actor=None):
         log_event(alert_id, "verdict_overturned", actor=actor, old_value=overturned_user,
                   new_value=analyst_verdict)
     return True
+
+
+def bulk_apply_feedback(ids, verdict, actor=None, scopes=None):
+    """Apply verdict to every visible id; returns the ids actually decided.
+    Shared by bulk-feedback and case-close so both filter-then-decide the
+    same way instead of duplicating the loop."""
+    decided = []
+    for i in ids:
+        if get_alert(i, scopes=scopes) is not None and record_feedback(i, verdict, actor=actor):
+            decided.append(i)
+    return decided
 
 
 def get_rule_stats(rule_id):
@@ -908,6 +1019,11 @@ def update_user_password(username, new_password):
         return get_backend().update_password_hash(conn, username, _hash_password(new_password))
 
 
+def update_user_email(username, email):
+    with _db() as conn:
+        return get_backend().update_user_email(conn, username, email or None)
+
+
 def set_user_caps(username, extra_caps=None, denied_caps=None):
     """Set the per-user capability overrides (lists, stored as JSON; None clears)."""
     with _db() as conn:
@@ -931,3 +1047,39 @@ def delete_sessions_for(username):
     """Log a user out everywhere — used after password/role changes."""
     with _db() as conn:
         get_backend().delete_sessions_for_user(conn, username)
+
+
+# --- digest email -------------------------------------------------------------
+
+def digest_due(interval_hours):
+    """True if enough time has passed since the last digest — or none has
+    ever been sent, so a fresh install sends on its first poll rather than
+    waiting a full interval."""
+    with _db() as conn:
+        row = get_backend().get_digest_state(conn)
+    last_sent_at = row["last_sent_at"] if row else None
+    if not last_sent_at:
+        return True
+    try:
+        last = dt.datetime.fromisoformat(last_sent_at)
+    except ValueError:
+        return True
+    return dt.datetime.now() >= last + dt.timedelta(hours=interval_hours)
+
+
+def mark_digest_sent():
+    with _db() as conn:
+        get_backend().set_digest_last_sent(conn, _now())
+
+
+def digest_last_sent_at():
+    with _db() as conn:
+        row = get_backend().get_digest_state(conn)
+    return row["last_sent_at"] if row else None
+
+
+def list_notification_recipients():
+    """Active users with an email address set — who the digest goes to."""
+    with _db() as conn:
+        rows = get_backend().list_notification_recipients(conn)
+    return [dict(r) for r in rows]

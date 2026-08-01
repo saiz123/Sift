@@ -207,6 +207,32 @@ def delete_scope(conn, scope_id):
     return conn.execute("DELETE FROM scopes WHERE id = ?", (scope_id,)).rowcount > 0
 
 
+# --- saved filters -----------------------------------------------------------
+
+def list_saved_filters(conn, owner_username):
+    return conn.execute(
+        "SELECT id, name, querystring FROM saved_filters WHERE owner_username = ? ORDER BY name",
+        (owner_username,),
+    ).fetchall()
+
+
+def upsert_saved_filter(conn, owner_username, name, querystring, created_at):
+    # Saving under a name that already exists updates it in place rather than
+    # erroring or duplicating — re-saving a tweaked view is the common case.
+    conn.execute(
+        "INSERT INTO saved_filters (owner_username, name, querystring, created_at) VALUES (?,?,?,?)"
+        " ON CONFLICT(owner_username, name) DO UPDATE SET querystring = excluded.querystring",
+        (owner_username, name, querystring, created_at),
+    )
+
+
+def delete_saved_filter(conn, filter_id, owner_username):
+    return conn.execute(
+        "DELETE FROM saved_filters WHERE id = ? AND owner_username = ?",
+        (filter_id, owner_username),
+    ).rowcount > 0
+
+
 # --- analyst stats -----------------------------------------------------------
 
 def list_analyst_stats(conn):
@@ -335,15 +361,24 @@ def snoozed_count(conn, now):
     ).fetchone()
 
 
-def snooze_alert(conn, alert_id, until_iso):
+def snooze_alert(conn, alert_id, until_iso, reason=None):
     return conn.execute(
-        "UPDATE alerts SET snoozed_until = ? WHERE id = ?", (until_iso, alert_id)
+        "UPDATE alerts SET snoozed_until = ?, snooze_reason = ? WHERE id = ?",
+        (until_iso, reason, alert_id),
     ).rowcount > 0
+
+
+def bulk_snooze(conn, ids, until_iso, reason=None):
+    marks = ",".join("?" * len(ids))
+    conn.execute(
+        f"UPDATE alerts SET snoozed_until = ?, snooze_reason = ? WHERE id IN ({marks})",
+        (until_iso, reason, *ids),
+    )
 
 
 def unsnooze_alert(conn, alert_id):
     return conn.execute(
-        "UPDATE alerts SET snoozed_until = NULL WHERE id = ?", (alert_id,)
+        "UPDATE alerts SET snoozed_until = NULL, snooze_reason = NULL WHERE id = ?", (alert_id,)
     ).rowcount > 0
 
 
@@ -405,6 +440,45 @@ def list_case_alerts(conn, column, value, cutoff, scope_sql, scope_params):
         params += scope_params
     query += " ORDER BY id DESC"
     return conn.execute(query, params).fetchall()
+
+
+# --- case entity (status/assignee/notes; membership itself stays virtual) ---
+# upsert_case (create-on-first-touch) is dialect-divergent (INSERT OR IGNORE
+# vs ON CONFLICT DO NOTHING) and lives per-backend, matching
+# ensure_rule_stats_row's precedent.
+
+def get_case(conn, dimension, value):
+    return conn.execute(
+        "SELECT * FROM cases WHERE dimension = ? AND value = ?", (dimension, value)
+    ).fetchone()
+
+
+def set_case_assigned(conn, dimension, value, username):
+    conn.execute(
+        "UPDATE cases SET assigned_to = ? WHERE dimension = ? AND value = ?",
+        (username, dimension, value),
+    )
+
+
+def set_case_notes(conn, dimension, value, notes):
+    return conn.execute(
+        "UPDATE cases SET notes = ? WHERE dimension = ? AND value = ?",
+        (notes, dimension, value),
+    ).rowcount > 0
+
+
+def close_case_row(conn, dimension, value, closed_at):
+    conn.execute(
+        "UPDATE cases SET status = 'closed', closed_at = ? WHERE dimension = ? AND value = ?",
+        (closed_at, dimension, value),
+    )
+
+
+def reopen_case_row(conn, dimension, value):
+    conn.execute(
+        "UPDATE cases SET status = 'open', closed_at = NULL WHERE dimension = ? AND value = ?",
+        (dimension, value),
+    )
 
 
 # --- metrics -----------------------------------------------------------------
@@ -523,7 +597,7 @@ def count_pending_enrichments(conn):
 # live in db.py; only the row storage lives here.
 
 _USER_COLUMNS = ("id, username, role, created_at, is_active, locked_until,"
-                 " extra_caps, denied_caps")
+                 " extra_caps, denied_caps, email")
 
 
 def count_users(conn):
@@ -643,6 +717,29 @@ def delete_user(conn, username):
 
 def delete_sessions_for_user(conn, username):
     conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
+
+
+def update_user_email(conn, username, email):
+    return conn.execute(
+        "UPDATE users SET email = ? WHERE username = ?", (email, username)
+    ).rowcount > 0
+
+
+# --- digest email ------------------------------------------------------------
+
+def get_digest_state(conn):
+    return conn.execute("SELECT last_sent_at FROM digest_state WHERE id = 1").fetchone()
+
+
+def set_digest_last_sent(conn, sent_at):
+    conn.execute("UPDATE digest_state SET last_sent_at = ? WHERE id = 1", (sent_at,))
+
+
+def list_notification_recipients(conn):
+    """Active users with an email address set — who the digest goes to."""
+    return conn.execute(
+        "SELECT username, email FROM users WHERE is_active = 1 AND email IS NOT NULL AND email != ''"
+    ).fetchall()
 
 
 # --- demo reset --------------------------------------------------------------

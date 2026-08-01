@@ -68,6 +68,7 @@ kbd { font-family:var(--mono); font-size:10px; border:1px solid var(--line);
 .chip.snoozed .n { color:var(--accent); }
 
 /* search */
+.search-row { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
 .search { display:flex; gap:8px; align-items:center; }
 .search input[type=search], .search select { font-family:var(--mono); font-size:13px;
   padding:9px 12px; border-radius:8px; border:1px solid var(--line);
@@ -77,6 +78,22 @@ kbd { font-family:var(--mono); font-size:10px; border:1px solid var(--line);
 .search input[type=search]:focus, .search select:focus { outline:2px solid var(--accent); outline-offset:-1px; }
 .search .clear { font-family:var(--mono); font-size:12px; color:var(--muted); white-space:nowrap; }
 .search .clear:hover { color:var(--accent); }
+
+/* saved views */
+.saved-views { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:-10px 0 22px; }
+.chip.saved-view { padding:6px 6px 6px 12px; gap:6px; }
+.chip.saved-view a { font-size:13px; color:var(--text); }
+.chip.saved-view a:hover { color:var(--accent); }
+.del-form { display:inline; }
+.del { background:none; border:none; cursor:pointer; color:var(--faint); font-size:14px;
+  line-height:1; padding:2px 4px; border-radius:4px; }
+.del:hover { color:var(--escalate); background:var(--slate-800); }
+.save-view { display:flex; gap:6px; align-items:center; }
+.save-view input[type=text] { font-family:var(--mono); font-size:12px; padding:6px 10px;
+  border-radius:8px; border:1px solid var(--line); background:var(--slate-850); color:var(--text);
+  width:160px; }
+.save-view input[type=text]::placeholder { color:var(--faint); }
+.save-view .btn { padding:6px 12px; font-size:12px; }
 
 /* table */
 .table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
@@ -104,6 +121,11 @@ td.num.v-junk      { color:var(--junk); }
 .bulk-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap;
   margin-top:14px; }
 .bulk-actions .bulk-label { font-size:13px; color:var(--muted); }
+.bulk-actions select, .bulk-actions input[type=text] { font-family:var(--mono); font-size:12.5px;
+  padding:9px 11px; border-radius:8px; border:1px solid var(--line);
+  background:var(--slate-850); color:var(--text); }
+.bulk-actions input[type=text] { width:170px; }
+.bulk-actions input[type=text]::placeholder { color:var(--faint); }
 td.mono, .mono { font-family:var(--mono); }
 .rule-desc { color:var(--muted); font-size:12.5px; margin-top:2px; max-width:340px; }
 .num { text-align:right; font-family:var(--mono); font-weight:600; font-variant-numeric:tabular-nums; }
@@ -195,8 +217,11 @@ td.mono, .mono { font-family:var(--mono); }
 
 /* snooze */
 .snooze { margin-top:24px; }
-.snooze form { display:flex; gap:12px; flex-wrap:wrap; }
+.snooze form { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
 .snooze .decided { margin-bottom:12px; }
+.snooze input[type=text] { font-family:var(--mono); font-size:13px; padding:9px 12px;
+  border-radius:8px; border:1px solid var(--line); background:var(--slate-850); color:var(--text); }
+.snooze input[type=text]::placeholder { color:var(--faint); }
 
 /* audit timeline */
 .timeline { margin-top:24px; }
@@ -382,7 +407,38 @@ def _alert_row_html(a, href):
     )
 
 
-def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=None, snoozed_n=0, username=None, csrf_token="", is_admin=False, page_n=1, has_next=False, assigned=None, my_open_n=0):
+def _bulk_actions_html(active_users=None, can_bulk_assign=False, can_bulk_snooze=False):
+    """The 'With selected:' action bar shared by the dashboard and case pages
+    — real/false-alarm always available, reassign/snooze added when the
+    session has those capabilities. Reassign and snooze buttons use
+    formaction to submit the same checked ids to a different route without a
+    second form (and the checkbox selection) to keep in sync."""
+    parts = [
+        '<span class="bulk-label">With selected:</span>',
+        '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Real threat</button>',
+        '<button class="btn fp" type="submit" name="analyst_verdict" value="false_positive">False alarm</button>',
+    ]
+    if can_bulk_assign and active_users:
+        options = "".join(
+            f'<option value="{_esc(u["username"])}">{_esc(u["username"])}</option>' for u in active_users
+        )
+        parts.append(
+            '<select name="username" title="reassign to">'
+            '<option value="">reassign to…</option>' + options + "</select>"
+            '<button class="btn" type="submit" formaction="/bulk-assign">Reassign</button>'
+        )
+    if can_bulk_snooze:
+        parts.append(
+            '<input type="text" name="reason" placeholder="snooze reason (optional)">'
+            '<select name="hours" title="snooze for">'
+            '<option value="1">1h</option><option value="4">4h</option>'
+            '<option value="24" selected>24h</option><option value="168">7d</option></select>'
+            '<button class="btn" type="submit" formaction="/bulk-snooze">Snooze</button>'
+        )
+    return '<div class="bulk-actions">' + "".join(parts) + "</div>"
+
+
+def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=None, snoozed_n=0, username=None, csrf_token="", is_admin=False, page_n=1, has_next=False, assigned=None, my_open_n=0, saved_filters=None, active_users=None, can_bulk_assign=False, can_bulk_snooze=False):
     chips = []
     chip_defs = [
         (None, "all", sum(counts.values()), ""),
@@ -438,6 +494,35 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
 
     filter_qs = _filter_qs(active_filter, q, snoozed, age, assigned)
     detail_suffix = f"?{filter_qs}" if filter_qs else ""
+    export_link = f'<a class="back" href="/export.csv{"?" + filter_qs if filter_qs else ""}">Export CSV</a>'
+
+    saved_views = ""
+    if username:
+        csrf_input_sf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
+        view_chips = "".join(
+            '<span class="chip saved-view">'
+            f'<a href="/?{sf["querystring"]}">{_esc(sf["name"])}</a>'
+            f'<form class="del-form" method="post" action="/saved-filters/{sf["id"]}/delete"'
+            ' onsubmit="return confirm(\'Delete this saved view?\')">'
+            + csrf_input_sf
+            + '<button class="del" type="submit" title="delete this view">&times;</button>'
+              "</form></span>"
+            for sf in (saved_filters or [])
+        )
+        save_form = ""
+        if filter_qs:
+            save_hidden = "".join(
+                f'<input type="hidden" name="{k}" value="{_esc(v)}">'
+                for k, v in urllib.parse.parse_qsl(filter_qs)
+            )
+            save_form = (
+                '<form class="save-view" method="post" action="/saved-filters">'
+                + csrf_input_sf + save_hidden
+                + '<input type="text" name="name" placeholder="name this view" maxlength="60" required>'
+                  '<button class="btn" type="submit">Save view</button></form>'
+            )
+        if view_chips or save_form:
+            saved_views = f'<div class="saved-views">{view_chips}{save_form}</div>'
 
     if alerts:
         rows = []
@@ -464,11 +549,8 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
             "<th>Time</th><th>Source</th><th>Rule</th><th>Target</th><th>Source IP</th>"
             "<th style=\"text-align:right\">Score</th><th>Verdict</th>"
             "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
-            '<div class="bulk-actions"><span class="bulk-label">With selected:</span>'
-            '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Real threat</button>'
-            '<button class="btn fp" type="submit" name="analyst_verdict" value="false_positive">False alarm</button>'
-            "</div>"
-            "<script>"
+            + _bulk_actions_html(active_users, can_bulk_assign, can_bulk_snooze)
+            + "<script>"
             "document.getElementById('select-all').addEventListener('change',function(e){"
             "document.querySelectorAll('input[name=\"ids\"]').forEach(function(c){c.checked=e.target.checked;});"
             "});"
@@ -529,12 +611,13 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
         pager = ('<div style="display:flex;gap:16px;justify-content:center;margin-top:16px">'
                  + "".join(links) + "</div>")
 
-    toolbar = '<div class="toolbar"><div class="chips">' + "".join(chips) + "</div>" + search + "</div>"
+    toolbar = ('<div class="toolbar"><div class="chips">' + "".join(chips) + "</div>"
+               + '<div class="search-row">' + search + export_link + "</div></div>")
     hint = '<div class="hint">j/k or &uarr;/&darr; select &middot; enter open &middot; / search</div>' if alerts else ""
     body = _masthead(
         '<a class="back" href="/cases">Cases</a> <a class="back" href="/metrics">Metrics</a>',
         username=username, is_admin=is_admin, my_open_n=my_open_n,
-    ) + toolbar + hint + table + pager
+    ) + toolbar + saved_views + hint + table + pager
     return page("sift — triage queue", body)
 
 
@@ -583,34 +666,86 @@ def render_cases(cases, username=None, is_admin=False):
     return page("sift — cases", body)
 
 
-def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin=False, can_assign=False):
+def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin=False, can_assign=False, can_close=False, case=None, active_users=None, can_bulk_assign=False, can_bulk_snooze=False):
+    case = case or {}
+    case_status = case.get("status", "open")
     rollup = min((a["verdict"] for a in alerts), key=lambda v: _VERDICT_RANK.get(v, 2)) if alerts else "JUNK"
     vc = VERDICT_CLASS.get(rollup, "")
     label = DIMENSION_LABEL.get(dimension, dimension)
     case_path = f"{dimension}/{urllib.parse.quote(str(value), safe='')}"
+    csrf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
+
     claim_all = ""
-    if can_assign and username:
+    if can_assign and username and case_status != "closed":
         claim_all = (
             f'<form method="post" action="/case/{case_path}/claim" style="display:inline;margin-left:12px">'
-            f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
-            '<button class="btn" type="submit">Claim all</button></form>'
+            + csrf + '<button class="btn" type="submit">Claim all</button></form>'
+        )
+
+    close_controls = ""
+    if can_close and case_status != "closed":
+        close_controls = (
+            f'<form method="post" action="/case/{case_path}/close" style="display:inline;margin-left:12px">'
+            + csrf +
+            '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Close: real threat</button> '
+            '<button class="btn fp" type="submit" name="analyst_verdict" value="false_positive">Close: false alarm</button>'
+            "</form>"
+        )
+
+    status_pill = f' <span class="pill {"muted" if case_status == "closed" else vc}">case {_esc(case_status)}</span>'
+    case_assignee = (
+        f' &middot; case assigned to <span class="who">@{_esc(case["assigned_to"])}</span>'
+        if case.get("assigned_to") else ""
+    )
+
+    reopen_banner = ""
+    if case_status == "closed" and alerts and case.get("closed_at"):
+        newest = max(a["received_at"] for a in alerts)
+        if newest > case["closed_at"]:
+            reopen_form = ""
+            if can_assign:
+                reopen_form = (
+                    f'<form method="post" action="/case/{case_path}/reopen" style="display:inline;margin-left:10px">'
+                    + csrf + '<button class="btn" type="submit">Reopen case</button></form>'
+                )
+            reopen_banner = (
+                '<div class="hint" style="background:var(--slate-850);border:1px solid var(--line);'
+                'border-radius:8px;padding:10px 14px;margin:0 0 14px;color:var(--review)">'
+                "New alerts have arrived since this case was closed &mdash; they keep their own "
+                "verdict, never the closed case's." + reopen_form + "</div>"
+            )
+
+    notes_html = ""
+    if can_assign:
+        notes_html = (
+            '<div style="margin:16px 0 20px"><p class="panel-label">Notes</p>'
+            f'<form method="post" action="/case/{case_path}/notes">'
+            + csrf +
+            '<textarea name="notes" rows="3" placeholder="Notes for the team…" '
+            'style="width:100%;font-family:var(--sans);font-size:13px;padding:10px 12px;'
+            'border-radius:8px;border:1px solid var(--line);background:var(--slate-850);'
+            f'color:var(--text)">{_esc(case.get("notes") or "")}</textarea>'
+            '<button class="btn" type="submit" style="margin-top:8px">Save notes</button>'
+            "</form></div>"
+        )
+    elif case.get("notes"):
+        notes_html = (
+            '<div style="margin:16px 0 20px"><p class="panel-label">Notes</p>'
+            f'<div class="decided">{_esc(case["notes"])}</div></div>'
         )
 
     rows = [_alert_row_html(a, f"/alert/{a['id']}") for a in alerts]
     table = (
         '<form class="bulk-form" method="post" action="/bulk-feedback">'
-        f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
-        f'<input type="hidden" name="case" value="{_esc(case_path)}">'
+        + csrf
+        + f'<input type="hidden" name="case" value="{_esc(case_path)}">'
         '<div class="table-wrap"><table><thead><tr>'
         '<th class="check"><input type="checkbox" id="select-all" title="select all"></th>'
         "<th>Time</th><th>Source</th><th>Rule</th><th>Target</th><th>Source IP</th>"
         "<th style=\"text-align:right\">Score</th><th>Verdict</th>"
         "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
-        '<div class="bulk-actions"><span class="bulk-label">With selected:</span>'
-        '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Real threat</button>'
-        '<button class="btn fp" type="submit" name="analyst_verdict" value="false_positive">False alarm</button>'
-        "</div>"
-        "<script>"
+        + _bulk_actions_html(active_users, can_bulk_assign, can_bulk_snooze)
+        + "<script>"
         "document.getElementById('select-all').addEventListener('change',function(e){"
         "document.querySelectorAll('input[name=\"ids\"]').forEach(function(c){c.checked=e.target.checked;});"
         "});"
@@ -623,13 +758,15 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
         f'<div style="margin-bottom:18px;font-size:14px">'
         f'<span class="mono">{_esc(value)}</span> '
         f'<span class="pill {vc}">{_esc(rollup)}</span>'
-        + claim_all
+        + status_pill + case_assignee
+        + claim_all + close_controls
         + f'<div class="hint" style="margin:6px 0 0">{len(alerts)} alert(s) sharing this {_esc(label)} '
         f'in the last {config.CASE_WINDOW_HOURS}h</div>'
         "</div>"
     )
 
-    body = _masthead('<a class="back" href="/cases">&larr; cases</a>', username=username, is_admin=is_admin) + header + table
+    body = (_masthead('<a class="back" href="/cases">&larr; cases</a>', username=username, is_admin=is_admin)
+            + header + reopen_banner + notes_html + table)
     return page(f"sift — case: {value}", body)
 
 
@@ -768,10 +905,12 @@ def _snooze_html(alert, filter_qs="", csrf_token=""):
         except ValueError:
             active = False
     if active:
+        reason = alert.get("snooze_reason")
+        reason_html = f" &mdash; {_esc(reason)}" if reason else ""
         return (
             '<div class="snooze">'
             f'<div class="decided">Snoozed until <b>{_esc(_fmt_time(snoozed_until))}</b>'
-            " &mdash; hidden from the queue until then.</div>"
+            f" &mdash; hidden from the queue until then.{reason_html}</div>"
             f'<form method="post" action="/alert/{aid}/unsnooze">'
             + csrf + hidden
             + '<button class="btn" type="submit">Wake now</button>'
@@ -781,7 +920,8 @@ def _snooze_html(alert, filter_qs="", csrf_token=""):
         '<div class="snooze"><p class="panel-label">Snooze</p>'
         f'<form method="post" action="/alert/{aid}/snooze">'
         + csrf + hidden
-        + '<button class="btn" name="hours" value="1">1h</button>'
+        + '<input type="text" name="reason" placeholder="reason (optional)" style="margin-right:4px">'
+        '<button class="btn" name="hours" value="1">1h</button>'
         '<button class="btn" name="hours" value="4">4h</button>'
         '<button class="btn" name="hours" value="24">24h</button>'
         '<button class="btn" name="hours" value="168">7d</button>'
@@ -1397,8 +1537,11 @@ def render_users(users, current_username, csrf_token="", scopes=None, analyst_st
     return page("sift — users", body)
 
 
-def render_account(username, role, csrf_token="", error=None, notice=None):
+def render_account(username, role, csrf_token="", error=None, notice=None, email=""):
     csrf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
+    digest_hint = (
+        " — used for the digest email, if enabled" if config.DIGEST_ENABLED else ""
+    )
     body = (
         _masthead('<a class="back" href="/">&larr; queue</a>', username=username, is_admin=(role == "admin"))
         + _banner(error, notice)
@@ -1407,6 +1550,15 @@ def render_account(username, role, csrf_token="", error=None, notice=None):
         f"<dt>Username</dt><dd>{_esc(username)}</dd>"
         f"<dt>Role</dt><dd>{_esc(role)}</dd>"
         "</dl></div>"
+        '<p class="panel-label">Notifications</p>'
+        '<div class="facts" style="max-width:520px;margin-bottom:26px">'
+        '<form method="post" action="/account/email">'
+        + csrf
+        + f'<label style="display:block;margin-bottom:12px;font-size:13px;color:var(--muted)">'
+        f'Email{digest_hint}<input type="email" name="email" value="{_esc(email)}" '
+        f'placeholder="you@example.org" {_INPUT_STYLE}></label>'
+        '<button class="btn" type="submit">Save email</button>'
+        "</form></div>"
         '<p class="panel-label">Change password</p>'
         '<div class="facts" style="max-width:520px">'
         '<form method="post" action="/account/password">'
