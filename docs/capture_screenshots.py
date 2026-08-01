@@ -18,7 +18,7 @@ import json
 import os
 import random
 import shutil
-import sqlite3
+import sqlite3  # dev-only screenshot tool: talks to the SQLite file directly
 import subprocess
 import sys
 import tempfile

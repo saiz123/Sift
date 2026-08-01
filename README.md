@@ -510,6 +510,45 @@ Everything tunable is in [`config.py`](config.py). The main dials:
 
 Edit `config.py`, save, restart sift.
 
+### Storage backend
+
+sift stores everything in a single SQLite file by default — zero dependencies,
+nothing to run. Teams whose alert volume outgrows SQLite's single-writer
+contention can switch to PostgreSQL; SQLite stays the default.
+
+| Env var | Default | What it does |
+|---------|---------|--------------|
+| `SIFT_STORAGE` | `sqlite` | Storage backend: `sqlite` or `postgres` |
+| `SIFT_DB` | `sift.db` | SQLite database file path |
+| `SIFT_DB_DSN` | *(empty)* | PostgreSQL connection string (required for `postgres`) |
+
+#### PostgreSQL (optional)
+
+The `postgres` backend needs the psycopg driver, installed via the extra:
+
+```bash
+pip install 'sift-triage[postgres]'
+```
+
+Point sift at your database and select the backend:
+
+```bash
+export SIFT_STORAGE=postgres
+export SIFT_DB_DSN=postgresql://user:pass@localhost:5432/sift
+python -m sift          # migrations run automatically on startup
+```
+
+To try it locally with Docker:
+
+```bash
+docker run -d --name sift-pg -p 5432:5432 -e POSTGRES_PASSWORD=sift postgres:16
+export SIFT_STORAGE=postgres
+export SIFT_DB_DSN=postgresql://postgres:sift@localhost:5432/postgres
+```
+
+The schema and its migrations are created automatically on first startup. SQLite
+remains fully supported and requires none of this.
+
 ---
 
 ## Project layout
@@ -632,7 +671,7 @@ Every milestone is held to the same bar: **no AI model, no third-party API requi
 | v1.8 | OCSF ingest, in-app user management, audit timeline, pagination | ✅ Shipped |
 | v1.9 | Detection-effectiveness eval harness — precision/recall on labeled datasets | ✅ Shipped |
 | v1.10 | Multi-user architecture: assignment & /me, capabilities, visibility scopes, analyst trust, /audit, auth hardening, proxy SSO | ✅ Shipped |
-| v2.0 | Pluggable storage: Postgres production backend (SQLite stays the zero-config default) | Planned |
+| v2.0 | Pluggable storage: Postgres production backend (SQLite stays the zero-config default) | ✅ Shipped |
 
 Contributions welcome — the codebase is small on purpose so a new signal or a new source is an afternoon, not a project.
 

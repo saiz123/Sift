@@ -18,6 +18,8 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
+import config
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -84,6 +86,20 @@ def _csrf_from(port, path, cookie):
 
 
 def _sql(db_path, query, params=()):
+    """Run a DB-state query/mutation for a test assertion.
+
+    On SQLite (the default) it reads the file directly — fast, no lock waits. On
+    Postgres (SIFT_TEST_PG_DSN) it routes through the active backend so the same
+    standard-SQL assertions work there too. The queries used here are portable.
+    """
+    if getattr(config, "STORAGE", "sqlite") == "postgres":
+        from sift.storage import db
+        conn = db.connect()
+        try:
+            with conn:
+                return conn.execute(query, params).fetchall()
+        finally:
+            conn.close()
     conn = sqlite3.connect(db_path)
     try:
         conn.row_factory = sqlite3.Row

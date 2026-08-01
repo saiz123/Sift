@@ -167,15 +167,7 @@ def cmd_reset_demo(args):
         return
 
     db.init_db()  # a fresh install has no tables to clear yet
-
-    import sqlite3, contextlib
-    with contextlib.closing(sqlite3.connect(config.DB_PATH)) as conn:
-        conn.execute("DELETE FROM alerts")
-        conn.execute("DELETE FROM rule_stats")
-        conn.execute("DELETE FROM rule_target_stats")
-        conn.execute("DELETE FROM alert_events")
-        conn.execute("DELETE FROM enrich_cache")
-        conn.commit()
+    db.reset_demo_data()  # routes through the active storage backend
     print("  database cleared.")
 
     # Reload sample alerts via send_sample logic

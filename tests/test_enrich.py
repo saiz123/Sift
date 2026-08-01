@@ -110,25 +110,28 @@ class TestCheckIp(EnrichTestCase):
         self.assertIsNone(result2)
 
     def test_negative_cache_expires_after_ttl(self):
-        import sqlite3
         import datetime as dt
+        from sift.storage import db
 
         with mock.patch("sift.core.enrich._http_get_json", side_effect=OSError("boom")):
             enrich.check_ip("1.2.3.4")
 
         # Backdate the negative-cache row past the TTL window instead of
-        # racing second-precision timestamp truncation with TTL=0.
+        # racing second-precision timestamp truncation with TTL=0. Uses the
+        # active backend (portable SQL) so it works on SQLite and Postgres.
         stale = (
             dt.datetime.now()
             - dt.timedelta(hours=config.ENRICH_NEGATIVE_CACHE_TTL_HOURS + 1)
         ).isoformat(timespec="seconds")
-        conn = sqlite3.connect(self._tmp.name)
-        conn.execute(
-            "UPDATE enrich_cache SET cached_at = ? WHERE cache_key = ?",
-            (stale, "neg:ip:1.2.3.4"),
-        )
-        conn.commit()
-        conn.close()
+        conn = db.connect()
+        try:
+            with conn:
+                conn.execute(
+                    "UPDATE enrich_cache SET cached_at = ? WHERE cache_key = ?",
+                    (stale, "neg:ip:1.2.3.4"),
+                )
+        finally:
+            conn.close()
 
         payload = {"data": {"abuseConfidenceScore": 5, "totalReports": 1}}
         with mock.patch("sift.core.enrich._http_get_json", return_value=payload) as fake:

@@ -139,14 +139,18 @@ class TestCacheGetTTL(unittest.TestCase):
         self.assertEqual(result["data"], 1)
 
     def test_cache_miss_expired_ttl(self):
-        # Write an entry with a very old cached_at timestamp
-        import sqlite3, contextlib, config as cfg
-        with contextlib.closing(sqlite3.connect(cfg.DB_PATH)) as conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO enrich_cache (cache_key, value_json, cached_at) VALUES (?,?,?)",
-                ("old_key", '{"data": 2}', "2000-01-01T00:00:00"),
-            )
-            conn.commit()
+        # Write an entry, then backdate its cached_at past the TTL. Uses the
+        # active backend (portable SQL) so it works on SQLite and Postgres.
+        self.db.cache_set("old_key", {"data": 2})
+        conn = self.db.connect()
+        try:
+            with conn:
+                conn.execute(
+                    "UPDATE enrich_cache SET cached_at = ? WHERE cache_key = ?",
+                    ("2000-01-01T00:00:00", "old_key"),
+                )
+        finally:
+            conn.close()
         result = self.db.cache_get("old_key", max_age_hours=1)
         self.assertIsNone(result)
 
