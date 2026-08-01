@@ -27,6 +27,14 @@ CSS = """
   --accent:#46a3a0;
   --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  /* Interactive-control sizing: one "standard" tier for every button/input/
+     select in the app, clearing the WCAG 2.2 AA touch-target floor (24px)
+     with room to spare, matching the compact-desktop convention (~36-40px)
+     Material Design 3 and GitHub Primer converge on. A "compact" tier exists
+     only for the two lowest-risk, highest-frequency controls (saved-view
+     delete, ATT&CK tag chips) and still hits the 24px AA floor exactly. */
+  --ctrl-font:13px; --btn-pad:11px 16px; --field-pad:9px 12px; --ctrl-radius:8px;
+  --compact-font:13px; --compact-pad:4px 9px; --del-size:24px;
 }
 * { box-sizing:border-box; }
 body {
@@ -35,7 +43,7 @@ body {
   -webkit-font-smoothing:antialiased;
 }
 a { color:inherit; text-decoration:none; }
-.wrap { max-width:1200px; margin:0 auto; padding:32px 20px 80px; }
+.wrap { max-width:1200px; margin:0 auto; padding:36px 24px 80px; }
 
 /* header */
 .masthead { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap;
@@ -54,8 +62,8 @@ kbd { font-family:var(--mono); font-size:10px; border:1px solid var(--line);
 
 /* summary chips */
 .toolbar { display:flex; justify-content:space-between; align-items:flex-start;
-  flex-wrap:wrap; gap:14px; margin-bottom:22px; }
-.chips { display:flex; gap:10px; flex-wrap:wrap; }
+  flex-wrap:wrap; gap:14px; margin-bottom:26px; }
+.chips { display:flex; gap:12px; flex-wrap:wrap; }
 .chip { display:flex; align-items:baseline; gap:8px; padding:10px 14px;
   background:var(--slate-850); border:1px solid var(--line); border-radius:8px;
   font-size:13px; color:var(--muted); transition:border-color .12s ease, transform .12s ease; }
@@ -76,24 +84,25 @@ kbd { font-family:var(--mono); font-size:10px; border:1px solid var(--line);
 .search input[type=search] { min-width:220px; }
 .search input[type=search]::placeholder { color:var(--faint); }
 .search input[type=search]:focus, .search select:focus { outline:2px solid var(--accent); outline-offset:-1px; }
-.search .clear { font-family:var(--mono); font-size:12px; color:var(--muted); white-space:nowrap; }
+.search .clear { font-family:var(--mono); font-size:var(--ctrl-font); color:var(--muted);
+  white-space:nowrap; padding:8px 4px; border-radius:6px; }
 .search .clear:hover { color:var(--accent); }
 
 /* saved views */
-.saved-views { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:-10px 0 22px; }
-.chip.saved-view { padding:6px 6px 6px 12px; gap:6px; }
+.saved-views { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:-10px 0 22px; }
+.chip.saved-view { padding:6px 6px 6px 12px; gap:6px; align-items:center; }
 .chip.saved-view a { font-size:13px; color:var(--text); }
 .chip.saved-view a:hover { color:var(--accent); }
 .del-form { display:inline; }
-.del { background:none; border:none; cursor:pointer; color:var(--faint); font-size:14px;
-  line-height:1; padding:2px 4px; border-radius:4px; }
+.del { background:none; border:none; cursor:pointer; color:var(--faint);
+  width:var(--del-size); height:var(--del-size); display:inline-flex;
+  align-items:center; justify-content:center; font-size:15px; border-radius:6px; }
 .del:hover { color:var(--escalate); background:var(--slate-800); }
-.save-view { display:flex; gap:6px; align-items:center; }
-.save-view input[type=text] { font-family:var(--mono); font-size:12px; padding:6px 10px;
-  border-radius:8px; border:1px solid var(--line); background:var(--slate-850); color:var(--text);
+.save-view { display:flex; gap:10px; align-items:center; }
+.save-view input[type=text] { font-family:var(--mono); font-size:var(--ctrl-font); padding:var(--field-pad);
+  border-radius:var(--ctrl-radius); border:1px solid var(--line); background:var(--slate-850); color:var(--text);
   width:160px; }
 .save-view input[type=text]::placeholder { color:var(--faint); }
-.save-view .btn { padding:6px 12px; font-size:12px; }
 
 /* table */
 .table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
@@ -105,8 +114,8 @@ table { width:100%; border-collapse:collapse; font-size:14px; }
    inside it instead. */
 .alerts-table { table-layout:fixed; }
 .alerts-table th:nth-child(2) { width:12%; }
-.alerts-table th:nth-child(3) { width:8%; }
-.alerts-table th:nth-child(4) { width:26%; }
+.alerts-table th:nth-child(3) { width:10%; }
+.alerts-table th:nth-child(4) { width:24%; }
 .alerts-table th:nth-child(5) { width:14%; }
 .alerts-table th:nth-child(6) { width:12%; }
 .alerts-table th:nth-child(7) { width:7%; }
@@ -125,23 +134,38 @@ tbody tr.v-escalate { border-left-color:var(--escalate); }
 tbody tr.v-review   { border-left-color:var(--review); }
 tbody tr.v-junk     { border-left-color:var(--junk); }
 tbody tr.focused { background:var(--slate-850); outline:2px solid var(--accent); outline-offset:-2px; }
-td { padding:12px 14px; vertical-align:top; }
-th.check, td.check { width:32px; padding-right:0; text-align:center; }
-input[type=checkbox] { width:15px; height:15px; accent-color:var(--accent); cursor:pointer; }
+td { padding:14px 16px; vertical-align:top; }
+th.check, td.check { width:40px; padding-right:0; text-align:center; }
+input[type=checkbox] { width:18px; height:18px; accent-color:var(--accent); cursor:pointer; }
+.check-target { display:flex; align-items:center; justify-content:center;
+  width:100%; height:100%; min-height:24px; padding:8px 0; cursor:pointer; }
 td.num.v-escalate { color:var(--escalate); }
 td.num.v-review   { color:var(--review); }
 td.num.v-junk      { color:var(--junk); }
 
 /* bulk actions */
-.bulk-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+.bulk-actions { display:flex; align-items:center; gap:20px; flex-wrap:wrap;
   margin-top:14px; }
 .bulk-actions .bulk-label { font-size:13px; color:var(--muted); }
 .bulk-actions select, .bulk-actions input[type=text],
-.case-assign-form select { font-family:var(--mono); font-size:12.5px;
-  padding:9px 11px; border-radius:8px; border:1px solid var(--line);
+.case-assign-form select { font-family:var(--mono); font-size:var(--ctrl-font);
+  padding:var(--field-pad); border-radius:var(--ctrl-radius); border:1px solid var(--line);
   background:var(--slate-850); color:var(--text); }
 .bulk-actions input[type=text] { width:170px; }
 .bulk-actions input[type=text]::placeholder { color:var(--faint); }
+/* Visually groups controls that act as one unit (e.g. "reassign to X" =
+   select + button) inside a crowded row, and separates unrelated groups
+   (verdict buttons / reassign / snooze) with a divider instead of letting
+   them all read as one undifferentiated cluster. */
+.action-group { display:inline-flex; align-items:center; gap:10px; }
+.action-group + .action-group { margin-left:10px; padding-left:20px; border-left:1px solid var(--line); }
+/* The "small inline" input/select style used in tight admin-table rows
+   (role select, password reset, scope add) — same standard tier as every
+   other field, just on a darker slate-900 background to read as "inline
+   with a table row" rather than a standalone form field. */
+.inline-input { font-family:var(--mono); font-size:var(--ctrl-font); padding:var(--field-pad);
+  background:var(--slate-900); border:1px solid var(--line); border-radius:var(--ctrl-radius);
+  color:var(--text); }
 td.mono, .mono { font-family:var(--mono); }
 td.rule-cell { overflow-wrap:break-word; }
 .rule-desc { color:var(--muted); font-size:12.5px; margin-top:2px; overflow-wrap:break-word; }
@@ -210,10 +234,10 @@ td.rule-cell { overflow-wrap:break-word; }
   margin-top:4px; color:#6b6f77; }
 
 /* MITRE ATT&CK tags on the receipt */
-.attack-tags { display:flex; flex-wrap:wrap; gap:6px; justify-content:center;
+.attack-tags { display:flex; flex-wrap:wrap; gap:8px; justify-content:center;
   border-bottom:2px dashed var(--paper-line); padding-bottom:12px; margin-bottom:12px; }
-.attack-tag { font-size:10.5px; font-weight:600; color:#4a4e57;
-  border:1px solid var(--paper-line); border-radius:4px; padding:2px 7px;
+.attack-tag { font-size:var(--compact-font); font-weight:600; color:#4a4e57;
+  border:1px solid var(--paper-line); border-radius:6px; padding:var(--compact-pad);
   background:rgba(0,0,0,.03); white-space:nowrap; }
 .attack-tag:hover { border-color:#4a4e57; }
 .attack-tag .tname { font-weight:400; color:#6b6f77; }
@@ -221,12 +245,24 @@ td.rule-cell { overflow-wrap:break-word; }
 /* feedback */
 .feedback { margin-top:24px; }
 .feedback form { display:flex; gap:12px; flex-wrap:wrap; }
-.btn { font-family:var(--mono); font-size:13px; font-weight:600; cursor:pointer;
-  padding:11px 16px; border-radius:8px; border:1px solid var(--line);
-  background:var(--slate-850); color:var(--text); transition:border-color .12s ease; }
-.btn:hover { border-color:var(--slate-700); }
+.btn { font-family:var(--mono); font-size:var(--ctrl-font); font-weight:600; cursor:pointer;
+  padding:var(--btn-pad); border-radius:var(--ctrl-radius); border:1px solid var(--line);
+  background:var(--slate-850); color:var(--text);
+  transition:border-color .12s ease, background-color .12s ease, transform .05s ease; }
+.btn:hover { border-color:var(--slate-700); background:var(--slate-800); }
+.btn:active { transform:translateY(1px); }
 .btn.tp { border-color:var(--escalate); color:#f0a4a1; }
 .btn.fp { border-color:#2f7d52; color:#7ed3a3; }
+/* Hierarchy — reuses the app's existing verdict-severity color language
+   rather than a generic Bootstrap-style scheme: primary = the one commit
+   action on a standalone form; danger/warn mirror escalate/review exactly
+   as .tp/.fp already do for verdicts. */
+.btn.primary { background:var(--accent); border-color:var(--accent); color:var(--slate-900); font-weight:700; }
+.btn.primary:hover { background:#3d8f8c; border-color:#3d8f8c; }
+.btn.danger { border-color:var(--escalate); color:#f0a4a1; }
+.btn.danger:hover { background:rgba(214,69,65,.12); }
+.btn.warn { border-color:var(--review); color:var(--review); }
+.btn.warn:hover { background:rgba(217,154,43,.12); }
 .decided { font-family:var(--mono); font-size:13px; color:var(--muted);
   background:var(--slate-850); border:1px solid var(--line);
   border-radius:8px; padding:12px 16px; }
@@ -234,11 +270,15 @@ td.rule-cell { overflow-wrap:break-word; }
 
 /* snooze */
 .snooze { margin-top:24px; }
-.snooze form { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+.snooze form { display:flex; gap:14px; flex-wrap:wrap; align-items:center; }
 .snooze .decided { margin-bottom:12px; }
-.snooze input[type=text] { font-family:var(--mono); font-size:13px; padding:9px 12px;
-  border-radius:8px; border:1px solid var(--line); background:var(--slate-850); color:var(--text); }
+.snooze input[type=text] { font-family:var(--mono); font-size:var(--ctrl-font); padding:var(--field-pad);
+  border-radius:var(--ctrl-radius); border:1px solid var(--line); background:var(--slate-850); color:var(--text); }
 .snooze input[type=text]::placeholder { color:var(--faint); }
+/* Groups of forms/buttons that belong together but are built as separate
+   inline elements (e.g. Claim all / Assign / Close on the case header) —
+   one shared gap instead of ad-hoc per-element margins. */
+.form-row { display:inline-flex; flex-wrap:wrap; align-items:center; gap:12px; }
 
 /* audit timeline */
 .timeline { margin-top:24px; }
@@ -267,8 +307,13 @@ details.raw pre { background:var(--slate-850); border:1px solid var(--line);
 .legend .swatch { display:inline-block; width:10px; height:10px;
   border-radius:2px; margin-right:5px; vertical-align:-1px; }
 
-a:focus-visible, .btn:focus-visible, summary:focus-visible {
+a:focus-visible, .btn:focus-visible, summary:focus-visible, .chip:focus-visible,
+input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline:2px solid var(--accent); outline-offset:2px; }
+select, input[type=checkbox] { cursor:pointer; }
+.signout { background:none; border:none; cursor:pointer; font-family:var(--mono);
+  font-size:var(--ctrl-font); color:var(--muted); padding:8px 6px; border-radius:6px; }
+.signout:hover { color:var(--accent); }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 @media (max-width:560px) { .wrap { padding:22px 14px 60px; } .rule-desc { max-width:200px; } }
 
@@ -288,6 +333,12 @@ a:focus-visible, .btn:focus-visible, summary:focus-visible {
     font-size:11px; text-transform:uppercase; letter-spacing:0.5px; padding-top:2px; }
   .table-wrap td.check { justify-content:flex-end; }
   .table-wrap td.check::before { content:none; }
+  /* .check-target fills the whole cell for a big desktop hit-zone (table
+     cells don't stretch a child automatically); in the mobile card layout
+     td.check is already a flex row justified to the end, so let the label
+     size to its content instead of stretching full-width and re-centering
+     the checkbox away from that edge. */
+  .table-wrap td.check .check-target { width:auto; height:auto; padding:8px 12px; }
   .table-wrap td.rule-cell { flex-direction:column; align-items:flex-start; gap:4px; }
   .table-wrap td.rule-cell .rule-desc { max-width:100%; }
 }
@@ -366,11 +417,9 @@ def _masthead(nav_links="", username=None, is_admin=False, my_open_n=None):
     if username:
         parts.append(f'<a class="back" href="/account">{_esc(username)}</a>')
         parts.append(
-            f'<form method="post" action="/logout" style="display:inline">'
-            f'<input type="hidden" name="csrf_token" value="">'
-            f'<button type="submit" style="background:none;border:none;cursor:pointer;'
-            f'font-family:var(--mono);font-size:12px;color:var(--muted);padding:0">'
-            f'sign out</button></form>'
+            '<form method="post" action="/logout" style="display:inline">'
+            '<input type="hidden" name="csrf_token" value="">'
+            '<button type="submit" class="signout">sign out</button></form>'
         )
     extra = f'<span class="nav-links">{"".join(parts)}</span>' if parts else ""
     return (
@@ -411,7 +460,7 @@ def _alert_row_html(a, href):
     return (
         f'<tr class="{vc}" data-href="{href}" onclick="location.href=\'{href}\'" style="cursor:pointer">'
         f'<td class="check" onclick="event.stopPropagation()">'
-        f'<input type="checkbox" name="ids" value="{a["id"]}"></td>'
+        f'<label class="check-target"><input type="checkbox" name="ids" value="{a["id"]}"></label></td>'
         f'<td class="time" data-label="Time">{_fmt_time(a["received_at"])}</td>'
         f'<td class="mono" data-label="Source">{_esc(a.get("source") or "—")}</td>'
         f'<td class="rule-cell" data-label="Rule"><span class="mono">{_esc(a["rule_id"] or "—")}</span>'
@@ -432,25 +481,31 @@ def _bulk_actions_html(active_users=None, can_bulk_assign=False, can_bulk_snooze
     second form (and the checkbox selection) to keep in sync."""
     parts = [
         '<span class="bulk-label">With selected:</span>',
-        '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Real threat</button>',
-        '<button class="btn fp" type="submit" name="analyst_verdict" value="false_positive">False alarm</button>',
+        '<span class="action-group">'
+        '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Real threat</button>'
+        '<button class="btn fp" type="submit" name="analyst_verdict" value="false_positive">False alarm</button>'
+        "</span>",
     ]
     if can_bulk_assign and active_users:
         options = "".join(
             f'<option value="{_esc(u["username"])}">{_esc(u["username"])}</option>' for u in active_users
         )
         parts.append(
+            '<span class="action-group">'
             '<select name="username" title="reassign to">'
             '<option value="">reassign to…</option>' + options + "</select>"
             '<button class="btn" type="submit" formaction="/bulk-assign">Reassign</button>'
+            "</span>"
         )
     if can_bulk_snooze:
         parts.append(
+            '<span class="action-group">'
             '<input type="text" name="reason" placeholder="snooze reason (optional)">'
             '<select name="hours" title="snooze for">'
             '<option value="1">1h</option><option value="4">4h</option>'
             '<option value="24" selected>24h</option><option value="168">7d</option></select>'
             '<button class="btn" type="submit" formaction="/bulk-snooze">Snooze</button>'
+            "</span>"
         )
     return '<div class="bulk-actions">' + "".join(parts) + "</div>"
 
@@ -562,7 +617,7 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
             '<form class="bulk-form" method="post" action="/bulk-feedback">'
             + csrf_input + bulk_hidden
             + '<div class="table-wrap"><table class="alerts-table"><thead><tr>'
-            '<th class="check"><input type="checkbox" id="select-all" title="select all"></th>'
+            '<th class="check"><label class="check-target"><input type="checkbox" id="select-all" title="select all"></label></th>'
             "<th>Time</th><th>Source</th><th>Rule</th><th>Target</th><th>Source IP</th>"
             "<th style=\"text-align:right\">Score</th><th>Verdict</th>"
             "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
@@ -695,7 +750,7 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
     claim_all = ""
     if can_assign and username and case_status != "closed":
         claim_all = (
-            f'<form method="post" action="/case/{case_path}/claim" style="display:inline;margin-left:12px">'
+            f'<form method="post" action="/case/{case_path}/claim" style="display:inline">'
             + csrf + '<button class="btn" type="submit">Claim all</button></form>'
         )
 
@@ -706,7 +761,7 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
         )
         assign_form = (
             f'<form method="post" action="/case/{case_path}/assign" class="case-assign-form" '
-            'style="display:inline-flex;gap:6px;align-items:center;margin-left:12px">'
+            'style="display:inline-flex;gap:10px;align-items:center">'
             + csrf
             + '<select name="username" title="assign to" required>'
               '<option value="">assign to…</option>' + options + "</select>"
@@ -716,9 +771,9 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
     close_controls = ""
     if can_close and case_status != "closed":
         close_controls = (
-            f'<form method="post" action="/case/{case_path}/close" style="display:inline;margin-left:12px">'
+            f'<form method="post" action="/case/{case_path}/close" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">'
             + csrf +
-            '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Close: real threat</button> '
+            '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Close: real threat</button>'
             '<button class="btn fp" type="submit" name="analyst_verdict" value="false_positive">Close: false alarm</button>'
             "</form>"
         )
@@ -756,7 +811,7 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
             'style="width:100%;font-family:var(--sans);font-size:13px;padding:10px 12px;'
             'border-radius:8px;border:1px solid var(--line);background:var(--slate-850);'
             f'color:var(--text)">{_esc(case.get("notes") or "")}</textarea>'
-            '<button class="btn" type="submit" style="margin-top:8px">Save notes</button>'
+            '<button class="btn primary" type="submit" style="margin-top:8px">Save notes</button>'
             "</form></div>"
         )
     elif case.get("notes"):
@@ -771,7 +826,7 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
         + csrf
         + f'<input type="hidden" name="case" value="{_esc(case_path)}">'
         '<div class="table-wrap"><table class="alerts-table"><thead><tr>'
-        '<th class="check"><input type="checkbox" id="select-all" title="select all"></th>'
+        '<th class="check"><label class="check-target"><input type="checkbox" id="select-all" title="select all"></label></th>'
         "<th>Time</th><th>Source</th><th>Rule</th><th>Target</th><th>Source IP</th>"
         "<th style=\"text-align:right\">Score</th><th>Verdict</th>"
         "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
@@ -790,7 +845,8 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
         f'<span class="mono">{_esc(value)}</span> '
         f'<span class="pill {vc}">{_esc(rollup)}</span>'
         + status_pill + case_assignee
-        + claim_all + assign_form + close_controls
+        + (f'<div class="form-row" style="margin-left:12px">{claim_all}{assign_form}{close_controls}</div>'
+           if (claim_all or assign_form or close_controls) else "")
         + f'<div class="hint" style="margin:6px 0 0">{len(alerts)} alert(s) sharing this {_esc(label)} '
         f'in the last {config.CASE_WINDOW_HOURS}h</div>'
         "</div>"
@@ -951,11 +1007,13 @@ def _snooze_html(alert, filter_qs="", csrf_token=""):
         '<div class="snooze"><p class="panel-label">Snooze</p>'
         f'<form method="post" action="/alert/{aid}/snooze">'
         + csrf + hidden
-        + '<input type="text" name="reason" placeholder="reason (optional)" style="margin-right:4px">'
+        + '<input type="text" name="reason" placeholder="reason (optional)">'
+        '<span class="action-group">'
         '<button class="btn" name="hours" value="1">1h</button>'
         '<button class="btn" name="hours" value="4">4h</button>'
         '<button class="btn" name="hours" value="24">24h</button>'
         '<button class="btn" name="hours" value="168">7d</button>'
+        "</span>"
         "</form></div>"
     )
 
@@ -980,9 +1038,10 @@ def _assign_html(alert, filter_qs="", csrf_token="", username=None, can_assign=F
             )
             if owner != username:
                 buttons += (
-                    f'<form method="post" action="/alert/{aid}/claim" style="display:inline;margin-left:8px">'
+                    f'<form method="post" action="/alert/{aid}/claim" style="display:inline">'
                     + csrf + hidden + '<button class="btn" type="submit">Take over</button></form>'
                 )
+            buttons = f'<div class="form-row">{buttons}</div>'
         return (
             '<div class="snooze"><p class="panel-label">Assignment</p>'
             f'<div class="decided" style="margin-bottom:12px">{status}</div>{buttons}</div>'
@@ -1071,9 +1130,7 @@ def render_detail(alert, filter_qs="", prev_id=None, next_id=None, username=None
         nav.insert(0, (
             '<form method="post" action="/logout" style="display:inline">'
             f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
-            '<button type="submit" style="background:none;border:none;cursor:pointer;'
-            'font-family:var(--mono);font-size:12px;color:var(--muted);padding:0">'
-            f'sign out ({_esc(username)})</button></form>'
+            f'<button type="submit" class="signout">sign out ({_esc(username)})</button></form>'
         ))
     nav.append('<a class="back" href="/cases">Cases</a>')
     masthead = (
@@ -1301,11 +1358,7 @@ _INPUT_STYLE = (
     'border:1px solid var(--line);border-radius:8px;color:var(--text)"'
 )
 
-_INLINE_INPUT_STYLE = (
-    'style="padding:7px 10px;font-family:var(--mono);font-size:12.5px;'
-    'background:var(--slate-900);border:1px solid var(--line);'
-    'border-radius:6px;color:var(--text)"'
-)
+_INLINE_INPUT_STYLE = 'class="inline-input"'
 
 _ROLES = ("admin", "analyst", "read_only")
 
@@ -1419,7 +1472,6 @@ _SCOPE_DIMENSIONS = ("source", "target", "rule")
 
 def render_users(users, current_username, csrf_token="", scopes=None, analyst_stats=None, error=None, notice=None):
     csrf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
-    small_btn = 'class="btn" style="padding:7px 12px;font-size:12px"'
     scopes = scopes or {}
     now = dt.datetime.now().isoformat(timespec="seconds")
 
@@ -1437,36 +1489,36 @@ def render_users(users, current_username, csrf_token="", scopes=None, analyst_st
             pills += ' <span class="pill v-review">locked</span>'
         if active:
             role_form = (
-                f'<form method="post" action="/users/role" style="display:flex;gap:6px;align-items:center">'
+                f'<form method="post" action="/users/role" style="display:flex;gap:10px;align-items:center">'
                 + csrf + hidden_user + _role_select("role", u["role"])
-                + f'<button {small_btn} type="submit">Apply</button></form>'
+                + '<button class="btn" type="submit">Apply</button></form>'
             )
             reset_form = (
-                f'<form method="post" action="/users/password" style="display:flex;gap:6px;align-items:center">'
+                f'<form method="post" action="/users/password" style="display:flex;gap:10px;align-items:center">'
                 + csrf + hidden_user
-                + f'<input type="password" name="password" placeholder="new password" '
-                  f'autocomplete="new-password" minlength="8" required {_INLINE_INPUT_STYLE}>'
-                + f'<button {small_btn} type="submit">Reset</button></form>'
+                + '<input type="password" name="password" placeholder="new password" '
+                  'autocomplete="new-password" minlength="8" required class="inline-input">'
+                + '<button class="btn" type="submit">Reset</button></form>'
             )
             action_form = "" if is_self else (
                 f'<form method="post" action="/users/deactivate" style="display:inline" '
                 f'onsubmit="return confirm(\'Deactivate user {uname}? Their sessions end immediately.\')">'
                 + csrf + hidden_user
-                + f'<button {small_btn} type="submit" '
-                f'style="padding:7px 12px;font-size:12px;border-color:var(--review);color:var(--review)">Deactivate</button></form>'
+                + '<button class="btn warn" type="submit">Deactivate</button></form>'
             )
         else:
             role_form = f'<span class="mono" style="color:var(--faint)">{_esc(u["role"])}</span>'
             reset_form = ""
             action_form = (
+                '<div class="form-row">'
                 f'<form method="post" action="/users/reactivate" style="display:inline">'
                 + csrf + hidden_user
-                + f'<button {small_btn} type="submit">Reactivate</button></form> '
+                + '<button class="btn" type="submit">Reactivate</button></form>'
                 f'<form method="post" action="/users/delete" style="display:inline" '
                 f'onsubmit="return confirm(\'Permanently delete user {uname}? Audit rows will point at a missing account.\')">'
                 + csrf + hidden_user
-                + f'<button {small_btn} type="submit" '
-                f'style="padding:7px 12px;font-size:12px;border-color:var(--escalate);color:#f0a4a1">Delete</button></form>'
+                + '<button class="btn danger" type="submit">Delete</button></form>'
+                "</div>"
             )
         name_style = "" if active else ' style="color:var(--faint)"'
         rows.append(
@@ -1497,7 +1549,7 @@ def render_users(users, current_username, csrf_token="", scopes=None, analyst_st
                 f'<form method="post" action="/users/scope-delete" style="display:inline">'
                 + csrf
                 + f'<input type="hidden" name="scope_id" value="{s["id"]}">'
-                f'<button {small_btn} type="submit">Remove</button></form></td></tr>'
+                '<button class="btn" type="submit">Remove</button></form></td></tr>'
             )
     scope_table = (
         ('<div class="table-wrap" style="margin-bottom:14px"><table><thead><tr>'
@@ -1509,12 +1561,12 @@ def render_users(users, current_username, csrf_token="", scopes=None, analyst_st
     user_opts = "".join(f'<option value="{_esc(u["username"])}">{_esc(u["username"])}</option>' for u in users)
     dim_opts = "".join(f'<option value="{d}">{d}</option>' for d in _SCOPE_DIMENSIONS)
     scope_add = (
-        f'<form method="post" action="/users/scope-add" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
+        f'<form method="post" action="/users/scope-add" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">'
         + csrf
-        + f'<select name="username" {_INLINE_INPUT_STYLE}>{user_opts}</select>'
-        f'<select name="dimension" {_INLINE_INPUT_STYLE}>{dim_opts}</select>'
-        f'<input type="text" name="pattern" placeholder="substring, e.g. ot-" required maxlength="128" {_INLINE_INPUT_STYLE}>'
-        f'<button {small_btn} type="submit">Add scope</button></form>'
+        + f'<select name="username" class="inline-input">{user_opts}</select>'
+        f'<select name="dimension" class="inline-input">{dim_opts}</select>'
+        '<input type="text" name="pattern" placeholder="substring, e.g. ot-" required maxlength="128" class="inline-input">'
+        '<button class="btn" type="submit">Add scope</button></form>'
     )
     scope_html = (
         '<p class="panel-label">Visibility scopes &mdash; a user with scope rows sees only matching '
@@ -1554,7 +1606,7 @@ def render_users(users, current_username, csrf_token="", scopes=None, analyst_st
         f'autocomplete="new-password" {_INPUT_STYLE}></label>'
         f'<label style="display:block;margin-bottom:16px;font-size:13px;color:var(--muted)">'
         f'Role<div style="margin-top:6px">{_role_select("role", "analyst", style=_INPUT_STYLE.replace("display:block;width:100%;margin-top:6px;", ""))}</div></label>'
-        '<button class="btn" type="submit">Create user</button>'
+        '<button class="btn primary" type="submit">Create user</button>'
         "</form></div>"
     )
 
@@ -1588,7 +1640,7 @@ def render_account(username, role, csrf_token="", error=None, notice=None, email
         + f'<label style="display:block;margin-bottom:12px;font-size:13px;color:var(--muted)">'
         f'Email{digest_hint}<input type="email" name="email" value="{_esc(email)}" '
         f'placeholder="you@example.org" {_INPUT_STYLE}></label>'
-        '<button class="btn" type="submit">Save email</button>'
+        '<button class="btn primary" type="submit">Save email</button>'
         "</form></div>"
         '<p class="panel-label">Change password</p>'
         '<div class="facts" style="max-width:520px">'
@@ -1604,7 +1656,7 @@ def render_account(username, role, csrf_token="", error=None, notice=None, email
         f'<label style="display:block;margin-bottom:16px;font-size:13px;color:var(--muted)">'
         f'Confirm new password<input type="password" name="confirm" required minlength="8" '
         f'autocomplete="new-password" {_INPUT_STYLE}></label>'
-        '<button class="btn" type="submit">Change password</button>'
+        '<button class="btn primary" type="submit">Change password</button>'
         '<div class="hint" style="margin:12px 0 0">Changing your password signs you out everywhere.</div>'
         "</form></div>"
     )
@@ -1646,7 +1698,7 @@ def render_login(error=None, no_users=False):
         f'<label style="display:block;margin-bottom:20px;font-size:13px;color:var(--muted)">'
         f'Password<input type="password" name="password" required autocomplete="current-password" {_INPUT_STYLE}>'
         f'</label>'
-        '<button class="btn" type="submit" style="width:100%;padding:12px">Sign in</button>'
+        '<button class="btn primary" type="submit" style="width:100%;padding:12px">Sign in</button>'
         '</form>'
     )
     return page("sift — sign in", body)
