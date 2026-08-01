@@ -32,6 +32,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     clear_assigned_to,
     clear_demo_tables,
     clear_login_failures,
+    close_case_row,
     count_admins,
     count_my_open,
     count_pending_enrichments,
@@ -51,6 +52,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     get_analyst_record,
     get_analyst_stat_row,
     get_assigned_to,
+    get_case,
     get_failed_count,
     get_locked_until,
     get_rule_stats,
@@ -75,9 +77,12 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     recent_distinct_source_ips,
     recent_source_ip_events,
     record_migration,
+    reopen_case_row,
     reschedule_enrichment,
     rule_activity_stats,
     set_assigned_to,
+    set_case_assigned,
+    set_case_notes,
     set_login_failure,
     set_user_active_flag,
     set_user_caps,
@@ -284,6 +289,32 @@ def _migration_007_snooze_reason(conn):
     _add_column_if_missing(conn, "alerts", "snooze_reason", "TEXT")
 
 
+def _migration_008_cases(conn):
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS cases (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            dimension    TEXT NOT NULL,
+            value        TEXT NOT NULL,
+            status       TEXT NOT NULL DEFAULT 'open',
+            assigned_to  TEXT,
+            notes        TEXT,
+            created_at   TEXT NOT NULL,
+            closed_at    TEXT,
+            UNIQUE (dimension, value)
+        );
+        CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status);
+        """
+    )
+
+
+def upsert_case(conn, dimension, value, created_at):
+    conn.execute(
+        "INSERT OR IGNORE INTO cases (dimension, value, status, created_at) VALUES (?,?,'open',?)",
+        (dimension, value, created_at),
+    )
+
+
 def startup_hygiene(conn):
     """Cheap, idempotent invariants enforced on every startup (not one-time
     migrations). Sessions store sha256(token) — 64 lowercase hex chars; any row
@@ -305,6 +336,7 @@ MIGRATIONS = [
     (5, _migration_005_pending_enrichments),
     (6, _migration_006_saved_filters),
     (7, _migration_007_snooze_reason),
+    (8, _migration_008_cases),
 ]
 
 

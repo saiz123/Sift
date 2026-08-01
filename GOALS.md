@@ -14,8 +14,9 @@ SQL from policy), and 2.3 (Postgres backend + concurrency) all done and merged
 via PR #6. Phase 3 (detection & data-source breadth) complete and merged via
 PR #7 — 6 new normalizers, 4 new scoring signals, the eval/CI precision-recall
 gate, and ATT&CK keyword expansion. Phase 4 (team workflow & UX) in progress —
-saved filters (migration 6) and bulk actions (migration 7) done. Full suite
-green at 468. Next: case-level triage.
+saved filters (migration 6), bulk actions (migration 7), and case-level
+triage (migration 8) done. Full suite green at 487. Next: digest + email
+notifications.
 
 ---
 
@@ -156,7 +157,23 @@ Detailed per-track breakdown (exact field mappings, chunk order, config knobs):
       existing `_filter_qs()`. No new capability — any logged-in user
       manages only their own views, same visibility model as `/account`.
       12 new tests (`tests/test_saved_filters.py`); full suite green at 451.
-- [ ] Case-level triage (verdict/notes/assignment as a unit).
+- [x] Case-level triage (verdict/notes/assignment as a unit). Migration 8
+      adds a first-class-but-lazy `cases(dimension, value)` row, created on
+      first interaction/view — membership itself stays virtual/query-time,
+      unchanged. `assign_case` (claim), `update_case_notes`, and `close_case`
+      (applies a verdict to every current member via a new shared
+      `db.bulk_apply_feedback`, extracted from bulk-feedback's old inline
+      loop so both call one function) are all scoped the same way
+      `bulk_reassign` is — a scoped user only acts on members they can see.
+      New routes `POST /case/<dim>/<val>/notes`, `/close`, `/reopen`; close
+      gated on `{assign, triage}` (it applies a verdict), the rest on
+      `{assign}`. Explicit design guarantee: an alert arriving into a closed
+      case's bucket *never* silently inherits the case's verdict — it keeps
+      its own scorer-assigned verdict, and the case page shows a "new alerts
+      since closed" banner with a manual, audited Reopen action instead of
+      auto-reopening. 19 new tests (`tests/test_case_triage.py`), including
+      a direct regression test for that inheritance guarantee; full suite
+      green at 487.
 - [ ] Digest + `smtplib` email notification channels.
 - [x] Bulk reassign / bulk snooze-with-reason / CSV export. Migration 7
       (`alerts.snooze_reason`, shared by single and bulk snooze so a queue

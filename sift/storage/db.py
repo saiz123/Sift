@@ -249,18 +249,73 @@ def bulk_reassign(ids, username, scopes=None):
     return visible
 
 
-def claim_case_alerts(dimension, value, window_hours, username):
-    """Claim every member alert of a case in one UPDATE; returns their ids."""
-    column = {"user": "src_user", "ip": "src_ip", "target": "target"}.get(dimension)
+_CASE_DIMENSION_COLUMNS = {"user": "src_user", "ip": "src_ip", "target": "target"}
+
+
+def _case_member_ids(dimension, value, window_hours):
+    """Every current member id, unscoped — callers that must respect
+    visibility scopes (assign_case, close_case) filter afterward via
+    bulk_reassign/bulk_apply_feedback, the same way bulk actions elsewhere do."""
+    column = _CASE_DIMENSION_COLUMNS.get(dimension)
     if column is None:
         return []
     cutoff = (dt.datetime.now() - dt.timedelta(hours=window_hours)).isoformat(timespec="seconds")
+    with _db() as conn:
+        return [r["id"] for r in get_backend().alerts_in_window(conn, column, value, cutoff)]
+
+
+# --- case entity (status/assignee/notes; membership stays virtual/query-time) -
+
+def get_or_create_case(dimension, value):
+    """Lazily create the case row on first interaction or view, so notes,
+    assignee, and status always have somewhere to persist. Case membership
+    itself is never stored here — it's still computed live from alerts, same
+    as before; this row only holds the case's own collaborative state."""
     backend = get_backend()
     with _db() as conn:
-        ids = [r["id"] for r in backend.alerts_in_window(conn, column, value, cutoff)]
-        if ids:
-            backend.bulk_assign(conn, ids, username, _now())
-    return ids
+        backend.upsert_case(conn, dimension, value, _now())
+        row = backend.get_case(conn, dimension, value)
+    return dict(row) if row else None
+
+
+def assign_case(dimension, value, username, window_hours, scopes=None):
+    """Case-level claim: assign the case itself and every current, visible
+    member alert in one UPDATE. Scoped the same way bulk_reassign is — a
+    scoped user claims only the members they can see, never the whole
+    bucket. A point-in-time claim, not a guarantee about alerts that arrive
+    into this bucket later — matches per-alert claim semantics."""
+    get_or_create_case(dimension, value)
+    ids = _case_member_ids(dimension, value, window_hours)
+    reassigned = bulk_reassign(ids, username, scopes=scopes)
+    with _db() as conn:
+        get_backend().set_case_assigned(conn, dimension, value, username)
+    return reassigned
+
+
+def update_case_notes(dimension, value, notes):
+    get_or_create_case(dimension, value)
+    with _db() as conn:
+        return get_backend().set_case_notes(conn, dimension, value, notes)
+
+
+def close_case(dimension, value, verdict, actor, window_hours, scopes=None):
+    """Close the case and apply verdict to every current, visible member — a
+    snapshot decision. An alert that lands in this (dimension, value) bucket
+    afterward keeps its own scorer-assigned verdict; it never silently
+    inherits a closed case's decision (see get_case_alerts / the "reopen"
+    banner logic in the case handler for the staleness this implies)."""
+    get_or_create_case(dimension, value)
+    ids = _case_member_ids(dimension, value, window_hours)
+    decided = bulk_apply_feedback(ids, verdict, actor=actor, scopes=scopes)
+    with _db() as conn:
+        get_backend().close_case_row(conn, dimension, value, _now())
+    return decided
+
+
+def reopen_case(dimension, value, actor=None):
+    with _db() as conn:
+        get_backend().reopen_case_row(conn, dimension, value)
+    log_event(0, "case_reopened", actor=actor, old_value=f"{dimension}:{value}")
 
 
 def list_my_queue(username, scopes=None):
@@ -536,6 +591,17 @@ def record_feedback(alert_id, analyst_verdict, actor=None):
         log_event(alert_id, "verdict_overturned", actor=actor, old_value=overturned_user,
                   new_value=analyst_verdict)
     return True
+
+
+def bulk_apply_feedback(ids, verdict, actor=None, scopes=None):
+    """Apply verdict to every visible id; returns the ids actually decided.
+    Shared by bulk-feedback and case-close so both filter-then-decide the
+    same way instead of duplicating the loop."""
+    decided = []
+    for i in ids:
+        if get_alert(i, scopes=scopes) is not None and record_feedback(i, verdict, actor=actor):
+            decided.append(i)
+    return decided
 
 
 def get_rule_stats(rule_id):

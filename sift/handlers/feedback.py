@@ -205,16 +205,72 @@ def handle_case_claim(h, dimension, value):
         return h._send(403, views.page("Forbidden", "<p>CSRF token invalid. Please reload the page.</p>"))
     if not sess["username"]:
         return h._send_json(400, {"error": "no account in dev no-auth mode"})
-    # A scoped user claims only the members they can see.
+    # A scoped user claims only the members they can see (assign_case filters
+    # the same way bulk_reassign does).
     members = db.list_case_alerts(dimension, value, config.CASE_WINDOW_HOURS,
                                   scopes=sess["scopes"])
     if not members:
         return h._send_json(404, {"error": "no such case"})
-    for a in members:
-        db.assign_alert(a["id"], sess["username"])
+    claimed = db.assign_case(dimension, value, sess["username"], config.CASE_WINDOW_HOURS,
+                             scopes=sess["scopes"])
     db.log_event(0, "case_claimed", actor=sess["username"],
                  old_value=f"{dimension}:{value}",
-                 new_value=",".join(str(a["id"]) for a in members))
+                 new_value=",".join(str(i) for i in claimed))
+    case_path = f"{dimension}/{urllib.parse.quote(str(value), safe='')}"
+    h._redirect(f"/case/{case_path}")
+
+
+def handle_case_notes(h, dimension, value):
+    body = h._read_body()
+    if body is None:
+        return h._send_json(413, {"error": "request body too large"})
+    form = urllib.parse.parse_qs(body.decode("utf-8"))
+    sess = h._require_cap("assign")
+    if sess is None:
+        return
+    if not h._check_csrf(form, sess):
+        return h._send(403, views.page("Forbidden", "<p>CSRF token invalid. Please reload the page.</p>"))
+    notes = form.get("notes", [""])[0]
+    db.update_case_notes(dimension, value, notes)
+    db.log_event(0, "case_notes_updated", actor=sess["username"], old_value=f"{dimension}:{value}")
+    case_path = f"{dimension}/{urllib.parse.quote(str(value), safe='')}"
+    h._redirect(f"/case/{case_path}")
+
+
+def handle_case_close(h, dimension, value):
+    body = h._read_body()
+    if body is None:
+        return h._send_json(413, {"error": "request body too large"})
+    form = urllib.parse.parse_qs(body.decode("utf-8"))
+    sess = h._require_cap("assign")
+    if sess is None:
+        return
+    if "triage" not in sess["caps"]:
+        return h._send(403, views.page("Forbidden", "<p>Your account does not have permission for this action.</p>"))
+    if not h._check_csrf(form, sess):
+        return h._send(403, views.page("Forbidden", "<p>CSRF token invalid. Please reload the page.</p>"))
+    verdict = form.get("analyst_verdict", [""])[0]
+    if verdict not in ("true_positive", "false_positive"):
+        return h._send_json(400, {"error": "analyst_verdict must be true_positive or false_positive"})
+    db.close_case(dimension, value, verdict, sess["username"], config.CASE_WINDOW_HOURS,
+                 scopes=sess["scopes"])
+    db.log_event(0, "case_closed", actor=sess["username"],
+                 old_value=f"{dimension}:{value}", new_value=verdict)
+    case_path = f"{dimension}/{urllib.parse.quote(str(value), safe='')}"
+    h._redirect(f"/case/{case_path}")
+
+
+def handle_case_reopen(h, dimension, value):
+    body = h._read_body()
+    if body is None:
+        return h._send_json(413, {"error": "request body too large"})
+    form = urllib.parse.parse_qs(body.decode("utf-8"))
+    sess = h._require_cap("assign")
+    if sess is None:
+        return
+    if not h._check_csrf(form, sess):
+        return h._send(403, views.page("Forbidden", "<p>CSRF token invalid. Please reload the page.</p>"))
+    db.reopen_case(dimension, value, actor=sess["username"])
     case_path = f"{dimension}/{urllib.parse.quote(str(value), safe='')}"
     h._redirect(f"/case/{case_path}")
 
@@ -232,9 +288,8 @@ def handle_bulk_feedback(h):
     verdict = form.get("analyst_verdict", [""])[0]
     if verdict not in ("true_positive", "false_positive"):
         return h._send_json(400, {"error": "analyst_verdict must be true_positive or false_positive"})
-    for raw_id in form.get("ids", []):
-        if raw_id.isdigit() and db.get_alert(int(raw_id), scopes=sess["scopes"]):
-            db.record_feedback(int(raw_id), verdict, actor=sess["username"])
+    ids = [int(raw_id) for raw_id in form.get("ids", []) if raw_id.isdigit()]
+    db.bulk_apply_feedback(ids, verdict, actor=sess["username"], scopes=sess["scopes"])
     _bulk_redirect(h, form)
 
 

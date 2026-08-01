@@ -107,6 +107,7 @@ def handle_case(h, dimension, value, sess):
                                  scopes=sess["scopes"])
     if not alerts:
         return h._send(404, views.page("Not found", "<p>No such case.</p>"))
+    case = db.get_or_create_case(dimension, value)
     can_bulk_assign = {"bulk", "assign"} <= sess["caps"]
     can_bulk_snooze = {"bulk", "snooze"} <= sess["caps"]
     h._send(200, views.render_case(
@@ -114,6 +115,8 @@ def handle_case(h, dimension, value, sess):
         username=sess["username"], csrf_token=sess["csrf_token"],
         is_admin=(sess["role"] == "admin"),
         can_assign=("assign" in sess["caps"]),
+        can_close=("triage" in sess["caps"]),
+        case=case,
         active_users=_active_users() if can_bulk_assign else None,
         can_bulk_assign=can_bulk_assign, can_bulk_snooze=can_bulk_snooze,
     ))

@@ -442,6 +442,45 @@ def list_case_alerts(conn, column, value, cutoff, scope_sql, scope_params):
     return conn.execute(query, params).fetchall()
 
 
+# --- case entity (status/assignee/notes; membership itself stays virtual) ---
+# upsert_case (create-on-first-touch) is dialect-divergent (INSERT OR IGNORE
+# vs ON CONFLICT DO NOTHING) and lives per-backend, matching
+# ensure_rule_stats_row's precedent.
+
+def get_case(conn, dimension, value):
+    return conn.execute(
+        "SELECT * FROM cases WHERE dimension = ? AND value = ?", (dimension, value)
+    ).fetchone()
+
+
+def set_case_assigned(conn, dimension, value, username):
+    conn.execute(
+        "UPDATE cases SET assigned_to = ? WHERE dimension = ? AND value = ?",
+        (username, dimension, value),
+    )
+
+
+def set_case_notes(conn, dimension, value, notes):
+    return conn.execute(
+        "UPDATE cases SET notes = ? WHERE dimension = ? AND value = ?",
+        (notes, dimension, value),
+    ).rowcount > 0
+
+
+def close_case_row(conn, dimension, value, closed_at):
+    conn.execute(
+        "UPDATE cases SET status = 'closed', closed_at = ? WHERE dimension = ? AND value = ?",
+        (closed_at, dimension, value),
+    )
+
+
+def reopen_case_row(conn, dimension, value):
+    conn.execute(
+        "UPDATE cases SET status = 'open', closed_at = NULL WHERE dimension = ? AND value = ?",
+        (dimension, value),
+    )
+
+
 # --- metrics -----------------------------------------------------------------
 
 def daily_verdict_counts(conn, cutoff):

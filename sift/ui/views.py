@@ -666,24 +666,79 @@ def render_cases(cases, username=None, is_admin=False):
     return page("sift — cases", body)
 
 
-def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin=False, can_assign=False, active_users=None, can_bulk_assign=False, can_bulk_snooze=False):
+def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin=False, can_assign=False, can_close=False, case=None, active_users=None, can_bulk_assign=False, can_bulk_snooze=False):
+    case = case or {}
+    case_status = case.get("status", "open")
     rollup = min((a["verdict"] for a in alerts), key=lambda v: _VERDICT_RANK.get(v, 2)) if alerts else "JUNK"
     vc = VERDICT_CLASS.get(rollup, "")
     label = DIMENSION_LABEL.get(dimension, dimension)
     case_path = f"{dimension}/{urllib.parse.quote(str(value), safe='')}"
+    csrf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
+
     claim_all = ""
-    if can_assign and username:
+    if can_assign and username and case_status != "closed":
         claim_all = (
             f'<form method="post" action="/case/{case_path}/claim" style="display:inline;margin-left:12px">'
-            f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
-            '<button class="btn" type="submit">Claim all</button></form>'
+            + csrf + '<button class="btn" type="submit">Claim all</button></form>'
+        )
+
+    close_controls = ""
+    if can_close and case_status != "closed":
+        close_controls = (
+            f'<form method="post" action="/case/{case_path}/close" style="display:inline;margin-left:12px">'
+            + csrf +
+            '<button class="btn tp" type="submit" name="analyst_verdict" value="true_positive">Close: real threat</button> '
+            '<button class="btn fp" type="submit" name="analyst_verdict" value="false_positive">Close: false alarm</button>'
+            "</form>"
+        )
+
+    status_pill = f' <span class="pill {"muted" if case_status == "closed" else vc}">case {_esc(case_status)}</span>'
+    case_assignee = (
+        f' &middot; case assigned to <span class="who">@{_esc(case["assigned_to"])}</span>'
+        if case.get("assigned_to") else ""
+    )
+
+    reopen_banner = ""
+    if case_status == "closed" and alerts and case.get("closed_at"):
+        newest = max(a["received_at"] for a in alerts)
+        if newest > case["closed_at"]:
+            reopen_form = ""
+            if can_assign:
+                reopen_form = (
+                    f'<form method="post" action="/case/{case_path}/reopen" style="display:inline;margin-left:10px">'
+                    + csrf + '<button class="btn" type="submit">Reopen case</button></form>'
+                )
+            reopen_banner = (
+                '<div class="hint" style="background:var(--slate-850);border:1px solid var(--line);'
+                'border-radius:8px;padding:10px 14px;margin:0 0 14px;color:var(--review)">'
+                "New alerts have arrived since this case was closed &mdash; they keep their own "
+                "verdict, never the closed case's." + reopen_form + "</div>"
+            )
+
+    notes_html = ""
+    if can_assign:
+        notes_html = (
+            '<div style="margin:16px 0 20px"><p class="panel-label">Notes</p>'
+            f'<form method="post" action="/case/{case_path}/notes">'
+            + csrf +
+            '<textarea name="notes" rows="3" placeholder="Notes for the team…" '
+            'style="width:100%;font-family:var(--sans);font-size:13px;padding:10px 12px;'
+            'border-radius:8px;border:1px solid var(--line);background:var(--slate-850);'
+            f'color:var(--text)">{_esc(case.get("notes") or "")}</textarea>'
+            '<button class="btn" type="submit" style="margin-top:8px">Save notes</button>'
+            "</form></div>"
+        )
+    elif case.get("notes"):
+        notes_html = (
+            '<div style="margin:16px 0 20px"><p class="panel-label">Notes</p>'
+            f'<div class="decided">{_esc(case["notes"])}</div></div>'
         )
 
     rows = [_alert_row_html(a, f"/alert/{a['id']}") for a in alerts]
     table = (
         '<form class="bulk-form" method="post" action="/bulk-feedback">'
-        f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
-        f'<input type="hidden" name="case" value="{_esc(case_path)}">'
+        + csrf
+        + f'<input type="hidden" name="case" value="{_esc(case_path)}">'
         '<div class="table-wrap"><table><thead><tr>'
         '<th class="check"><input type="checkbox" id="select-all" title="select all"></th>'
         "<th>Time</th><th>Source</th><th>Rule</th><th>Target</th><th>Source IP</th>"
@@ -703,13 +758,15 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
         f'<div style="margin-bottom:18px;font-size:14px">'
         f'<span class="mono">{_esc(value)}</span> '
         f'<span class="pill {vc}">{_esc(rollup)}</span>'
-        + claim_all
+        + status_pill + case_assignee
+        + claim_all + close_controls
         + f'<div class="hint" style="margin:6px 0 0">{len(alerts)} alert(s) sharing this {_esc(label)} '
         f'in the last {config.CASE_WINDOW_HOURS}h</div>'
         "</div>"
     )
 
-    body = _masthead('<a class="back" href="/cases">&larr; cases</a>', username=username, is_admin=is_admin) + header + table
+    body = (_masthead('<a class="back" href="/cases">&larr; cases</a>', username=username, is_admin=is_admin)
+            + header + reopen_banner + notes_html + table)
     return page(f"sift — case: {value}", body)
 
 
