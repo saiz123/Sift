@@ -78,6 +78,22 @@ kbd { font-family:var(--mono); font-size:10px; border:1px solid var(--line);
 .search .clear { font-family:var(--mono); font-size:12px; color:var(--muted); white-space:nowrap; }
 .search .clear:hover { color:var(--accent); }
 
+/* saved views */
+.saved-views { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:-10px 0 22px; }
+.chip.saved-view { padding:6px 6px 6px 12px; gap:6px; }
+.chip.saved-view a { font-size:13px; color:var(--text); }
+.chip.saved-view a:hover { color:var(--accent); }
+.del-form { display:inline; }
+.del { background:none; border:none; cursor:pointer; color:var(--faint); font-size:14px;
+  line-height:1; padding:2px 4px; border-radius:4px; }
+.del:hover { color:var(--escalate); background:var(--slate-800); }
+.save-view { display:flex; gap:6px; align-items:center; }
+.save-view input[type=text] { font-family:var(--mono); font-size:12px; padding:6px 10px;
+  border-radius:8px; border:1px solid var(--line); background:var(--slate-850); color:var(--text);
+  width:160px; }
+.save-view input[type=text]::placeholder { color:var(--faint); }
+.save-view .btn { padding:6px 12px; font-size:12px; }
+
 /* table */
 .table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
 table { width:100%; border-collapse:collapse; font-size:14px; }
@@ -382,7 +398,7 @@ def _alert_row_html(a, href):
     )
 
 
-def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=None, snoozed_n=0, username=None, csrf_token="", is_admin=False, page_n=1, has_next=False, assigned=None, my_open_n=0):
+def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=None, snoozed_n=0, username=None, csrf_token="", is_admin=False, page_n=1, has_next=False, assigned=None, my_open_n=0, saved_filters=None):
     chips = []
     chip_defs = [
         (None, "all", sum(counts.values()), ""),
@@ -438,6 +454,34 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
 
     filter_qs = _filter_qs(active_filter, q, snoozed, age, assigned)
     detail_suffix = f"?{filter_qs}" if filter_qs else ""
+
+    saved_views = ""
+    if username:
+        csrf_input_sf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
+        view_chips = "".join(
+            '<span class="chip saved-view">'
+            f'<a href="/?{sf["querystring"]}">{_esc(sf["name"])}</a>'
+            f'<form class="del-form" method="post" action="/saved-filters/{sf["id"]}/delete"'
+            ' onsubmit="return confirm(\'Delete this saved view?\')">'
+            + csrf_input_sf
+            + '<button class="del" type="submit" title="delete this view">&times;</button>'
+              "</form></span>"
+            for sf in (saved_filters or [])
+        )
+        save_form = ""
+        if filter_qs:
+            save_hidden = "".join(
+                f'<input type="hidden" name="{k}" value="{_esc(v)}">'
+                for k, v in urllib.parse.parse_qsl(filter_qs)
+            )
+            save_form = (
+                '<form class="save-view" method="post" action="/saved-filters">'
+                + csrf_input_sf + save_hidden
+                + '<input type="text" name="name" placeholder="name this view" maxlength="60" required>'
+                  '<button class="btn" type="submit">Save view</button></form>'
+            )
+        if view_chips or save_form:
+            saved_views = f'<div class="saved-views">{view_chips}{save_form}</div>'
 
     if alerts:
         rows = []
@@ -534,7 +578,7 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
     body = _masthead(
         '<a class="back" href="/cases">Cases</a> <a class="back" href="/metrics">Metrics</a>',
         username=username, is_admin=is_admin, my_open_n=my_open_n,
-    ) + toolbar + hint + table + pager
+    ) + toolbar + saved_views + hint + table + pager
     return page("sift — triage queue", body)
 
 

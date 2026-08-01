@@ -31,6 +31,7 @@ from .handlers.users import (
     handle_scope_add, handle_scope_delete,
 )
 from .handlers.audit import handle_audit_page
+from .handlers.saved_filters import handle_save_filter, handle_delete_filter
 
 
 def _parse_session_cookie(headers):
@@ -285,6 +286,13 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/bulk-feedback":
             return handle_bulk_feedback(self)
+
+        if path == "/saved-filters":
+            return handle_save_filter(self)
+
+        m = re.fullmatch(r"/saved-filters/(\d+)/delete", path)
+        if m:
+            return handle_delete_filter(self, int(m.group(1)))
 
         if path == "/users/create":
             return handle_user_create(self)

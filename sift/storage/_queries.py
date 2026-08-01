@@ -207,6 +207,32 @@ def delete_scope(conn, scope_id):
     return conn.execute("DELETE FROM scopes WHERE id = ?", (scope_id,)).rowcount > 0
 
 
+# --- saved filters -----------------------------------------------------------
+
+def list_saved_filters(conn, owner_username):
+    return conn.execute(
+        "SELECT id, name, querystring FROM saved_filters WHERE owner_username = ? ORDER BY name",
+        (owner_username,),
+    ).fetchall()
+
+
+def upsert_saved_filter(conn, owner_username, name, querystring, created_at):
+    # Saving under a name that already exists updates it in place rather than
+    # erroring or duplicating — re-saving a tweaked view is the common case.
+    conn.execute(
+        "INSERT INTO saved_filters (owner_username, name, querystring, created_at) VALUES (?,?,?,?)"
+        " ON CONFLICT(owner_username, name) DO UPDATE SET querystring = excluded.querystring",
+        (owner_username, name, querystring, created_at),
+    )
+
+
+def delete_saved_filter(conn, filter_id, owner_username):
+    return conn.execute(
+        "DELETE FROM saved_filters WHERE id = ? AND owner_username = ?",
+        (filter_id, owner_username),
+    ).rowcount > 0
+
+
 # --- analyst stats -----------------------------------------------------------
 
 def list_analyst_stats(conn):

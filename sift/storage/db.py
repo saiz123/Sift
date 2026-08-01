@@ -285,6 +285,26 @@ def delete_scope(scope_id):
         return get_backend().delete_scope(conn, scope_id)
 
 
+# --- saved filters ------------------------------------------------------------
+
+def list_saved_filters(owner_username):
+    """A user's own saved dashboard views — never another user's, no
+    capability beyond being logged in (same visibility model as /account)."""
+    with _db() as conn:
+        rows = get_backend().list_saved_filters(conn, owner_username)
+        return [dict(r) for r in rows]
+
+
+def save_filter(owner_username, name, querystring):
+    with _db() as conn:
+        get_backend().upsert_saved_filter(conn, owner_username, name, querystring, _now())
+
+
+def delete_saved_filter(filter_id, owner_username):
+    with _db() as conn:
+        return get_backend().delete_saved_filter(conn, filter_id, owner_username)
+
+
 # --- analyst stats ----------------------------------------------------------
 
 def list_analyst_stats():

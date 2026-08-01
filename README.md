@@ -123,6 +123,7 @@ Retire accounts by **deactivating** them, not deleting: sessions end immediately
 - **`/me`** is your personal queue — open alerts assigned to you, oldest first — linked from the masthead with a live count. Dashboard chips filter by **mine / unassigned**.
 - **Visibility scopes** (optional, per user): admins can restrict a user to alerts matching `source` / `target` / `rule` substrings (OR across rows; no rows = sees everything). Scoped users can't view *or decide* out-of-scope alerts, so they can't move the learning loop for rules they can't see.
 - **Analyst trust**: when one analyst's verdict is reversed by a colleague, that's an overturn against the original decider. Each analyst's contribution to a rule's false-alarm tally is weighted by the Wilson lower bound of their non-overturned rate — dampen-only (never above 1.0, floored at `SIFT_ANALYST_TRUST_FLOOR`, neutral until `SIFT_ANALYST_TRUST_MIN_DECISIONS` decisions). Weights are visible on `/users`, and every analyst sees their own number on `/me`. `SIFT_ANALYST_TRUST=0` turns it off.
+- **Saved filters**: name and save your current dashboard filter (verdict, search, age, mine/unassigned) from the toolbar, then reapply it with one click from the same spot. Private per user — nobody sees another analyst's saved views. Re-saving under an existing name updates it in place.
 
 ### Reverse-proxy authentication (SSO escape hatch)
 
@@ -575,7 +576,11 @@ sift/
     enrich.py              AbuseIPDB / VirusTotal lookups + free bulk IP threat feeds
 
   storage/
-    db.py                  SQLite: alerts, rule stats, enrichment cache, users, sessions
+    db.py                  storage façade: policy over a pluggable backend (Wilson/trust math,
+                            verdict semantics, scope/audit) — SQLite is the zero-config default
+    sqlite_backend.py      SQLite-specific SQL + migrations
+    postgres_backend.py    Postgres-specific SQL + migrations (opt-in, lazy psycopg import)
+    _queries.py            dialect-portable SQL shared by both backends
 
   ui/
     views.py               dashboard, alert detail, cases, metrics, users, login page
@@ -585,6 +590,7 @@ sift/
     webhooks.py            POST /webhook/<source>
     feedback.py            POST /feedback  /snooze  /unsnooze  /bulk-feedback  /login  /logout
     users.py               GET/POST /users*  /account*  — admin + self-service accounts
+    saved_filters.py       POST /saved-filters  /saved-filters/<id>/delete
 
 tests/
   test_normalize_wazuh.py         normalizer tests, one file per source
@@ -600,6 +606,7 @@ tests/
   test_users.py                11 user-management HTTP round-trip tests
   test_evaluate.py              8 eval-harness tests
   test_cli_eval.py              4 eval CI-gate tests (--min-triage-recall)
+  test_saved_filters.py        12 saved-filter db + HTTP round-trip tests
 
 plugins/                   drop .py plugin files here (see plugins/README.md)
 examples/plugins/          working example plugins: signal, normalizer, action
@@ -619,7 +626,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-437 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
+451 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 

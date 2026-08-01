@@ -35,6 +35,7 @@ def handle_dashboard(h, parsed, sess):
         page_n=page_n, has_next=has_next,
         assigned=assigned,
         my_open_n=db.count_my_open(sess["username"]) if sess["username"] else 0,
+        saved_filters=db.list_saved_filters(sess["username"]) if sess["username"] else [],
     ))
 
 

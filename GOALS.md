@@ -13,9 +13,9 @@ integrations (Postgres, TheHive, ServiceNow) are fine — never required.
 SQL from policy), and 2.3 (Postgres backend + concurrency) all done and merged
 via PR #6. Phase 3 (detection & data-source breadth) complete and merged via
 PR #7 — 6 new normalizers, 4 new scoring signals, the eval/CI precision-recall
-gate, and ATT&CK keyword expansion. Full suite green at 437 on SQLite and, via
-`SIFT_TEST_PG_DSN`, on PostgreSQL 16 (5 SQLite-specific migration tests
-skipped). Next: Phase 4 (team workflow & UX).
+gate, and ATT&CK keyword expansion. Phase 4 (team workflow & UX) in progress —
+saved filters done (migration 6). Full suite green at 451. Next: bulk actions
+(reassign, snooze-with-reason, CSV export).
 
 ---
 
@@ -147,7 +147,15 @@ Detailed per-track breakdown (exact field mappings, chunk order, config knobs):
 
 ## Phase 4 — Team workflow & UX (features)
 
-- [ ] Saved filters / named dashboard views per user.
+- [x] Saved filters / named dashboard views per user. Migration 6
+      (`saved_filters`, unique per `(owner_username, name)`, upsert on
+      re-save). `POST /saved-filters` (save/update), `POST
+      /saved-filters/<id>/delete` (owner-scoped). Dashboard toolbar shows
+      each as a chip linking to `/?{querystring}` plus a small ×-delete;
+      a "Save view" mini-form canonicalizes the current filter via the
+      existing `_filter_qs()`. No new capability — any logged-in user
+      manages only their own views, same visibility model as `/account`.
+      12 new tests (`tests/test_saved_filters.py`); full suite green at 451.
 - [ ] Case-level triage (verdict/notes/assignment as a unit).
 - [ ] Digest + `smtplib` email notification channels.
 - [ ] Bulk reassign / bulk snooze-with-reason / CSV export.

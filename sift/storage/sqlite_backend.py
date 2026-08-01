@@ -38,6 +38,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     count_users,
     daily_verdict_counts,
     delete_pending_enrichment,
+    delete_saved_filter,
     delete_scope,
     delete_session_by_hash,
     delete_sessions_for_user,
@@ -65,6 +66,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     list_case_alerts,
     list_events,
     list_my_queue,
+    list_saved_filters,
     list_scopes,
     list_users,
     noisiest_rules,
@@ -85,6 +87,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     update_alert_score,
     update_password_hash,
     update_user_role,
+    upsert_saved_filter,
     user_source_history,
     verdict_counts,
 )
@@ -260,6 +263,22 @@ def _migration_005_pending_enrichments(conn):
     )
 
 
+def _migration_006_saved_filters(conn):
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS saved_filters (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner_username  TEXT NOT NULL,
+            name            TEXT NOT NULL,
+            querystring     TEXT NOT NULL,
+            created_at      TEXT NOT NULL,
+            UNIQUE (owner_username, name)
+        );
+        CREATE INDEX IF NOT EXISTS idx_saved_filters_owner ON saved_filters(owner_username);
+        """
+    )
+
+
 def startup_hygiene(conn):
     """Cheap, idempotent invariants enforced on every startup (not one-time
     migrations). Sessions store sha256(token) — 64 lowercase hex chars; any row
@@ -279,6 +298,7 @@ MIGRATIONS = [
     (3, _migration_003_user_columns),
     (4, _migration_004_sessions_last_seen),
     (5, _migration_005_pending_enrichments),
+    (6, _migration_006_saved_filters),
 ]
 
 
