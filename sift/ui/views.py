@@ -1018,14 +1018,29 @@ def _snooze_html(alert, filter_qs="", csrf_token=""):
     )
 
 
-def _assign_html(alert, filter_qs="", csrf_token="", username=None, can_assign=False):
-    """Claim / unclaim controls with the current owner, next to the feedback
-    form. Ownership is soft — anyone with the assign capability can take
-    over, and every takeover is audited."""
+def _assign_html(alert, filter_qs="", csrf_token="", username=None, can_assign=False, active_users=None):
+    """Claim / unclaim / assign-to-anyone controls next to the feedback form.
+    Ownership is soft — anyone with the assign capability can take over or
+    hand the alert to a specific analyst without claiming it themselves
+    first, and every change is audited."""
     owner = alert.get("assigned_to")
     aid = alert["id"]
     csrf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
     hidden = f'<input type="hidden" name="from" value="{_esc(filter_qs)}">' if filter_qs else ""
+
+    assign_form = ""
+    if can_assign and active_users:
+        options = "".join(
+            f'<option value="{_esc(u["username"])}">{_esc(u["username"])}</option>' for u in active_users
+        )
+        assign_form = (
+            f'<form method="post" action="/alert/{aid}/assign" style="display:inline-flex;gap:10px;align-items:center">'
+            + csrf + hidden
+            + '<select name="username" title="assign to" required>'
+              '<option value="">assign to…</option>' + options + "</select>"
+              '<button class="btn" type="submit">Assign</button></form>'
+        )
+
     if owner:
         since = _fmt_time(alert.get("assigned_at")) if alert.get("assigned_at") else ""
         status = (f'Assigned to <span class="who">@{_esc(owner)}</span>'
@@ -1041,19 +1056,22 @@ def _assign_html(alert, filter_qs="", csrf_token="", username=None, can_assign=F
                     f'<form method="post" action="/alert/{aid}/claim" style="display:inline">'
                     + csrf + hidden + '<button class="btn" type="submit">Take over</button></form>'
                 )
-            buttons = f'<div class="form-row">{buttons}</div>'
+        row = buttons + assign_form
+        row = f'<div class="form-row">{row}</div>' if row else ""
         return (
             '<div class="snooze"><p class="panel-label">Assignment</p>'
-            f'<div class="decided" style="margin-bottom:12px">{status}</div>{buttons}</div>'
+            f'<div class="decided" style="margin-bottom:12px">{status}</div>{row}</div>'
         )
     if not can_assign:
         return ""
+    claim_form = (
+        f'<form method="post" action="/alert/{aid}/claim" style="display:inline">'
+        + csrf + hidden
+        + '<button class="btn" type="submit">Claim</button></form>'
+    )
     return (
         '<div class="snooze"><p class="panel-label">Assignment</p>'
-        f'<form method="post" action="/alert/{aid}/claim">'
-        + csrf + hidden
-        + '<button class="btn" type="submit">Claim</button>'
-        "</form></div>"
+        f'<div class="form-row">{claim_form}{assign_form}</div></div>'
     )
 
 
@@ -1118,7 +1136,7 @@ def _timeline_html(events):
     )
 
 
-def render_detail(alert, filter_qs="", prev_id=None, next_id=None, username=None, csrf_token="", events=None, can_assign=False):
+def render_detail(alert, filter_qs="", prev_id=None, next_id=None, username=None, csrf_token="", events=None, can_assign=False, active_users=None):
     raw_pretty = json.dumps(json.loads(alert["raw_json"]), indent=2)
     suffix = f"?{filter_qs}" if filter_qs else ""
     nav = ['<a class="back" href="/' + suffix + '">&larr; back to queue</a>']
@@ -1142,7 +1160,7 @@ def render_detail(alert, filter_qs="", prev_id=None, next_id=None, username=None
         '<div><p class="panel-label">Alert</p>' + _facts_html(alert)
         + _feedback_html(alert, filter_qs, csrf_token=csrf_token)
         + _assign_html(alert, filter_qs, csrf_token=csrf_token,
-                       username=username, can_assign=can_assign)
+                       username=username, can_assign=can_assign, active_users=active_users)
         + _snooze_html(alert, filter_qs, csrf_token=csrf_token)
         + _timeline_html(events or [])
         + '<details class="raw"><summary>Raw alert JSON</summary><pre>'

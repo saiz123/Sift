@@ -193,6 +193,33 @@ def handle_unclaim(h, alert_id):
     h._redirect(f"/alert/{alert_id}{suffix}")
 
 
+def handle_alert_assign(h, alert_id):
+    """Assign a single alert to any active user — unlike /claim, which only
+    ever assigns to the acting analyst themselves."""
+    body = h._read_body()
+    if body is None:
+        return h._send_json(413, {"error": "request body too large"})
+    form = urllib.parse.parse_qs(body.decode("utf-8"))
+    sess = h._require_cap("assign")
+    if sess is None:
+        return
+    if not h._check_csrf(form, sess):
+        return h._send(403, views.page("Forbidden", "<p>CSRF token invalid. Please reload the page.</p>"))
+    target = form.get("username", [""])[0].strip()
+    target_user = db.get_user(target)
+    if not target or target_user is None or not target_user["is_active"]:
+        return h._send_json(400, {"error": "unknown or inactive username"})
+    if db.get_alert(alert_id, scopes=sess["scopes"]) is None:
+        return h._send_json(404, {"error": "no such alert"})
+    previous = db.assign_alert(alert_id, target)
+    if previous is None:
+        return h._send_json(404, {"error": "no such alert"})
+    db.log_event(alert_id, "reassigned", actor=sess["username"], old_value=previous, new_value=target)
+    from_qs = form.get("from", [""])[0]
+    suffix = f"?{from_qs}" if from_qs else ""
+    h._redirect(f"/alert/{alert_id}{suffix}")
+
+
 def handle_case_claim(h, dimension, value):
     body = h._read_body()
     if body is None:

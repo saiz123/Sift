@@ -77,6 +77,33 @@ class TestAssignment(_ServerTest):
         row = _sql(self.db_path, "SELECT assigned_to FROM alerts WHERE id=?", (aid,))[0]
         self.assertIsNone(row["assigned_to"])
 
+    def test_assign_to_specific_user(self):
+        aid = _insert_alert(rule_id="150150")
+        ana = _login(self.port, "ana", "anapass123")
+        status, headers, _ = self._post(f"/alert/{aid}/assign", {"username": "bob"}, ana)
+        self.assertEqual(status, 303)
+        row = _sql(self.db_path, "SELECT assigned_to FROM alerts WHERE id=?", (aid,))[0]
+        self.assertEqual(row["assigned_to"], "bob")
+        events = _sql(self.db_path,
+                      "SELECT event_type, new_value FROM alert_events WHERE alert_id=?", (aid,))
+        reassigns = [e for e in events if e["event_type"] == "reassigned"]
+        self.assertEqual(len(reassigns), 1)
+        self.assertEqual(reassigns[0]["new_value"], "bob")
+
+    def test_assign_unknown_user_rejected(self):
+        aid = _insert_alert(rule_id="150151")
+        ana = _login(self.port, "ana", "anapass123")
+        status, _, _ = self._post(f"/alert/{aid}/assign", {"username": "nosuchuser"}, ana)
+        self.assertEqual(status, 400)
+        row = _sql(self.db_path, "SELECT assigned_to FROM alerts WHERE id=?", (aid,))[0]
+        self.assertIsNone(row["assigned_to"])
+
+    def test_assign_requires_assign_cap(self):
+        aid = _insert_alert(rule_id="150152")
+        viewer = _login(self.port, "viewer", "viewerpass1")
+        status, _, _ = self._post(f"/alert/{aid}/assign", {"username": "bob"}, viewer)
+        self.assertEqual(status, 403)
+
     def test_me_lists_only_own_open_alerts(self):
         a1 = _insert_alert(rule_id="200201")
         a2 = _insert_alert(rule_id="200202")

@@ -68,11 +68,13 @@ def handle_alert_detail(h, parsed, alert_id, sess):
     prev_id, next_id = _neighbor_ids(alert_id, verdict, q, snoozed, age_hours,
                                      scopes=sess["scopes"],
                                      assigned=_resolve_assigned(assigned, sess))
+    can_assign = "assign" in sess["caps"]
     h._send(200, views.render_detail(
         alert, filter_qs=filter_qs, prev_id=prev_id, next_id=next_id,
         username=sess["username"], csrf_token=sess["csrf_token"],
         events=db.get_alert_events(alert_id),
-        can_assign=("assign" in sess["caps"]),
+        can_assign=can_assign,
+        active_users=_active_users() if can_assign else None,
     ))
 
 
