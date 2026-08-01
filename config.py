@@ -466,6 +466,24 @@ SERVICENOW_PASSWORD = os.environ.get("SERVICENOW_PASSWORD", "")
 SERVICENOW_ASSIGNMENT_GROUP = os.environ.get("SERVICENOW_ASSIGNMENT_GROUP", "")
 
 # ---------------------------------------------------------------------------
+# Digest email (optional, off by default).
+# A periodic roundup of new ESCALATE/REVIEW alerts, mailed to every active
+# user with an email address set on /account — distinct from the per-event
+# notifications above (chat/TheHive/ServiceNow fire once per ESCALATE; this
+# is a batched summary on a timer, closer to "what happened since I last
+# checked"). SIFT_DIGEST_ENABLED turns the background worker on; it's a
+# no-op with no SMTP_HOST configured. sift never bundles a mail server.
+# ---------------------------------------------------------------------------
+DIGEST_ENABLED = os.environ.get("SIFT_DIGEST_ENABLED", "0") == "1"
+DIGEST_INTERVAL_HOURS = float(os.environ.get("SIFT_DIGEST_INTERVAL_HOURS", "24"))
+SMTP_HOST = os.environ.get("SMTP_HOST", "")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("SMTP_USER", "")
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+SMTP_FROM = os.environ.get("SMTP_FROM", "") or SMTP_USER
+SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1") == "1"
+
+# ---------------------------------------------------------------------------
 # Webhook authentication (optional but strongly recommended).
 # Set SIFT_WEBHOOK_TOKEN to any secret string. All /webhook/* POSTs must then
 # include the header:  X-Sift-Webhook-Token: <your-token>

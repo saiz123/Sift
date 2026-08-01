@@ -57,6 +57,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     get_analyst_stat_row,
     get_assigned_to,
     get_case,
+    get_digest_state,
     get_failed_count,
     get_locked_until,
     get_rule_stats,
@@ -73,6 +74,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     list_case_alerts,
     list_events,
     list_my_queue,
+    list_notification_recipients,
     list_saved_filters,
     list_scopes,
     list_users,
@@ -87,6 +89,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     set_assigned_to,
     set_case_assigned,
     set_case_notes,
+    set_digest_last_sent,
     set_login_failure,
     set_user_active_flag,
     set_user_caps,
@@ -96,6 +99,7 @@ from ._queries import (  # noqa: F401 — re-exported as this backend's interfac
     unsnooze_alert,
     update_alert_score,
     update_password_hash,
+    update_user_email,
     update_user_role,
     upsert_saved_filter,
     user_source_history,
@@ -417,6 +421,24 @@ def upsert_case(conn, dimension, value, created_at):
     )
 
 
+def _migration_009_user_email(conn):
+    _add_column_if_missing(conn, "users", "email", "TEXT")
+
+
+def _migration_010_digest_state(conn):
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS digest_state (
+            id           INTEGER PRIMARY KEY CHECK (id = 1),
+            last_sent_at TEXT
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO digest_state (id, last_sent_at) VALUES (1, NULL) ON CONFLICT DO NOTHING"
+    )
+
+
 def startup_hygiene(conn):
     """Purge session rows whose token isn't a 64-char lowercase-hex sha256 digest
     (a single regex covers both the length and hex checks the SQLite backend
@@ -434,6 +456,8 @@ MIGRATIONS = [
     (6, _migration_006_saved_filters),
     (7, _migration_007_snooze_reason),
     (8, _migration_008_cases),
+    (9, _migration_009_user_email),
+    (10, _migration_010_digest_state),
 ]
 
 

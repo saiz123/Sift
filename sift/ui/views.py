@@ -1537,8 +1537,11 @@ def render_users(users, current_username, csrf_token="", scopes=None, analyst_st
     return page("sift — users", body)
 
 
-def render_account(username, role, csrf_token="", error=None, notice=None):
+def render_account(username, role, csrf_token="", error=None, notice=None, email=""):
     csrf = f'<input type="hidden" name="csrf_token" value="{_esc(csrf_token)}">'
+    digest_hint = (
+        " — used for the digest email, if enabled" if config.DIGEST_ENABLED else ""
+    )
     body = (
         _masthead('<a class="back" href="/">&larr; queue</a>', username=username, is_admin=(role == "admin"))
         + _banner(error, notice)
@@ -1547,6 +1550,15 @@ def render_account(username, role, csrf_token="", error=None, notice=None):
         f"<dt>Username</dt><dd>{_esc(username)}</dd>"
         f"<dt>Role</dt><dd>{_esc(role)}</dd>"
         "</dl></div>"
+        '<p class="panel-label">Notifications</p>'
+        '<div class="facts" style="max-width:520px;margin-bottom:26px">'
+        '<form method="post" action="/account/email">'
+        + csrf
+        + f'<label style="display:block;margin-bottom:12px;font-size:13px;color:var(--muted)">'
+        f'Email{digest_hint}<input type="email" name="email" value="{_esc(email)}" '
+        f'placeholder="you@example.org" {_INPUT_STYLE}></label>'
+        '<button class="btn" type="submit">Save email</button>'
+        "</form></div>"
         '<p class="panel-label">Change password</p>'
         '<div class="facts" style="max-width:520px">'
         '<form method="post" action="/account/password">'

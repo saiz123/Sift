@@ -29,7 +29,7 @@ from .handlers.export import handle_export_csv
 from .handlers.users import (
     handle_users_page, handle_account_page,
     handle_user_create, handle_user_role, handle_user_password,
-    handle_user_delete, handle_account_password,
+    handle_user_delete, handle_account_password, handle_account_email,
     handle_user_deactivate, handle_user_reactivate,
     handle_scope_add, handle_scope_delete,
 )
@@ -346,6 +346,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/account/password":
             return handle_account_password(self)
+
+        if path == "/account/email":
+            return handle_account_email(self)
 
         return self._send_json(404, {"error": "not found"})
 

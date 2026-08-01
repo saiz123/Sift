@@ -4,7 +4,7 @@ from http.server import ThreadingHTTPServer
 
 import config
 from . import plugins
-from .core import enrichment
+from .core import digest, enrichment
 from .storage import db
 from .routes import Handler, WEBHOOK_NORMALIZERS
 
@@ -17,6 +17,9 @@ def main():
     # background worker that drains the queue for the rest of this process.
     pending = db.count_pending_enrichments()
     _worker_thread, worker_stop = enrichment.start_worker()
+    digest_stop = None
+    if config.DIGEST_ENABLED:
+        _digest_thread, digest_stop = digest.start_worker()
     server = ThreadingHTTPServer((config.HOST, config.PORT), Handler)
     print("\n  sift is listening")
     print(f"  dashboard : http://{config.HOST}:{config.PORT}/")
@@ -44,6 +47,9 @@ def main():
         print(f"  enrichment: {pending} alert(s) queued from a previous run — retrying")
     if not db.has_any_user():
         print("  AUTH: no users configured — run `python cli.py init-user` to add one")
+    if config.DIGEST_ENABLED:
+        print(f"  digest    : on, every {config.DIGEST_INTERVAL_HOURS}h"
+              + ("" if config.SMTP_HOST else " — WARNING: SMTP_HOST not set, digest will never send"))
     print("  Ctrl-C to stop\n")
     try:
         server.serve_forever()
@@ -51,4 +57,6 @@ def main():
         print("\n  stopped")
     finally:
         worker_stop.set()
+        if digest_stop:
+            digest_stop.set()
         server.shutdown()

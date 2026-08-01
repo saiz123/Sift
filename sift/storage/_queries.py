@@ -597,7 +597,7 @@ def count_pending_enrichments(conn):
 # live in db.py; only the row storage lives here.
 
 _USER_COLUMNS = ("id, username, role, created_at, is_active, locked_until,"
-                 " extra_caps, denied_caps")
+                 " extra_caps, denied_caps, email")
 
 
 def count_users(conn):
@@ -717,6 +717,29 @@ def delete_user(conn, username):
 
 def delete_sessions_for_user(conn, username):
     conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
+
+
+def update_user_email(conn, username, email):
+    return conn.execute(
+        "UPDATE users SET email = ? WHERE username = ?", (email, username)
+    ).rowcount > 0
+
+
+# --- digest email ------------------------------------------------------------
+
+def get_digest_state(conn):
+    return conn.execute("SELECT last_sent_at FROM digest_state WHERE id = 1").fetchone()
+
+
+def set_digest_last_sent(conn, sent_at):
+    conn.execute("UPDATE digest_state SET last_sent_at = ? WHERE id = 1", (sent_at,))
+
+
+def list_notification_recipients(conn):
+    """Active users with an email address set — who the digest goes to."""
+    return conn.execute(
+        "SELECT username, email FROM users WHERE is_active = 1 AND email IS NOT NULL AND email != ''"
+    ).fetchall()
 
 
 # --- demo reset --------------------------------------------------------------

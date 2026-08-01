@@ -112,7 +112,7 @@ Sessions are stored in the database **hashed** (a DB read yields no usable sessi
 After the first admin exists, everything else happens in the UI:
 
 - **`/users`** (admins) — create accounts, change roles, reset passwords, deactivate/reactivate accounts, and manage visibility scopes. Role changes apply to live sessions immediately; a password reset signs that user out everywhere. The last *active* admin can't be demoted or deactivated, and you can't deactivate yourself.
-- **`/account`** (everyone) — change your own password; requires the current one and ends all your sessions.
+- **`/account`** (everyone) — change your own password (requires the current one and ends all your sessions) and set your email for the [digest](#digest-email-periodic-not-per-event), if enabled.
 - **`/audit`** (admins) — the full audit trail: sign-ins, verdicts, admin actions, access denials, with actor/action filters and pagination. `SIFT_AUDIT_RETENTION_DAYS` (default 365) purges older events at startup.
 
 Retire accounts by **deactivating** them, not deleting: sessions end immediately, sign-in is refused, and audit history keeps its author. Hard delete is only offered on already-deactivated accounts. A locked-out admin recovers with `python cli.py reset-password <user> [--activate]`.
@@ -458,6 +458,23 @@ export SERVICENOW_ASSIGNMENT_GROUP="Security Operations"   # optional
 
 Opens a ServiceNow incident for every ESCALATE verdict. Urgency maps from the score (≥ 100 → Critical, ≥ 80 → High, else → Medium).
 
+### Digest email (periodic, not per-event)
+
+The three channels above fire once per ESCALATE, in real time. The digest is different: a periodic roundup of every new ESCALATE/REVIEW alert since the last one, mailed to each analyst who's set an email on `/account` — "what happened since I last checked", not a real-time alert.
+
+```bash
+export SIFT_DIGEST_ENABLED=1
+export SIFT_DIGEST_INTERVAL_HOURS=24        # default 24
+export SMTP_HOST=smtp.example.org
+export SMTP_PORT=587                        # default 587 (STARTTLS)
+export SMTP_USER=...
+export SMTP_PASSWORD=...
+export SMTP_FROM=sift@example.org
+export SMTP_USE_TLS=1                       # 1 = STARTTLS (587), 0 = implicit TLS (465)
+```
+
+Off by default, and a no-op without `SMTP_HOST` set even if enabled. Each recipient's digest is scoped the same way their dashboard is — a scoped analyst never sees an alert their scope wouldn't otherwise show them. sift never bundles a mail server; point it at one you already run.
+
 ---
 
 ## Plugins
@@ -579,6 +596,8 @@ sift/
     attack.py              MITRE ATT&CK technique tagging (native IDs + keyword fallback)
     evaluate.py            detection-effectiveness evaluation (cli.py eval)
     enrich.py              AbuseIPDB / VirusTotal lookups + free bulk IP threat feeds
+    enrichment.py          durable background worker: drains the enrichment queue
+    digest.py              background worker: periodic ESCALATE/REVIEW email digest (opt-in)
 
   storage/
     db.py                  storage façade: policy over a pluggable backend (Wilson/trust math,
@@ -595,7 +614,7 @@ sift/
     webhooks.py            POST /webhook/<source>
     feedback.py            POST /feedback  /snooze  /unsnooze  /bulk-feedback  /bulk-assign  /bulk-snooze
                             /case/<dim>/<val>/claim  /notes  /close  /reopen  /login  /logout
-    users.py               GET/POST /users*  /account*  — admin + self-service accounts
+    users.py               GET/POST /users*  /account*  (including /account/email) — admin + self-service accounts
     saved_filters.py       POST /saved-filters  /saved-filters/<id>/delete
     export.py              GET /export.csv
 
@@ -610,12 +629,13 @@ tests/
   test_webhook_ingest.py       11 end-to-end HTTP round-trip tests
   test_attack_metrics.py       23 ATT&CK tagging + metrics query tests
   test_plugins.py              12 plugin loader / isolation tests
-  test_users.py                11 user-management HTTP round-trip tests
+  test_users.py                14 user-management HTTP round-trip tests
   test_evaluate.py              8 eval-harness tests
   test_cli_eval.py              4 eval CI-gate tests (--min-triage-recall)
   test_saved_filters.py        12 saved-filter db + HTTP round-trip tests
   test_bulk_actions.py         17 bulk reassign / snooze / CSV export tests
   test_case_triage.py          19 case entity + claim/notes/close/reopen tests
+  test_digest.py                18 digest state/build/render + smtplib-mocked send tests
 
 plugins/                   drop .py plugin files here (see plugins/README.md)
 examples/plugins/          working example plugins: signal, normalizer, action
@@ -635,7 +655,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-487 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
+508 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 

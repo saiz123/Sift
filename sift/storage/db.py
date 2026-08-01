@@ -1019,6 +1019,11 @@ def update_user_password(username, new_password):
         return get_backend().update_password_hash(conn, username, _hash_password(new_password))
 
 
+def update_user_email(username, email):
+    with _db() as conn:
+        return get_backend().update_user_email(conn, username, email or None)
+
+
 def set_user_caps(username, extra_caps=None, denied_caps=None):
     """Set the per-user capability overrides (lists, stored as JSON; None clears)."""
     with _db() as conn:
@@ -1042,3 +1047,39 @@ def delete_sessions_for(username):
     """Log a user out everywhere — used after password/role changes."""
     with _db() as conn:
         get_backend().delete_sessions_for_user(conn, username)
+
+
+# --- digest email -------------------------------------------------------------
+
+def digest_due(interval_hours):
+    """True if enough time has passed since the last digest — or none has
+    ever been sent, so a fresh install sends on its first poll rather than
+    waiting a full interval."""
+    with _db() as conn:
+        row = get_backend().get_digest_state(conn)
+    last_sent_at = row["last_sent_at"] if row else None
+    if not last_sent_at:
+        return True
+    try:
+        last = dt.datetime.fromisoformat(last_sent_at)
+    except ValueError:
+        return True
+    return dt.datetime.now() >= last + dt.timedelta(hours=interval_hours)
+
+
+def mark_digest_sent():
+    with _db() as conn:
+        get_backend().set_digest_last_sent(conn, _now())
+
+
+def digest_last_sent_at():
+    with _db() as conn:
+        row = get_backend().get_digest_state(conn)
+    return row["last_sent_at"] if row else None
+
+
+def list_notification_recipients():
+    """Active users with an email address set — who the digest goes to."""
+    with _db() as conn:
+        rows = get_backend().list_notification_recipients(conn)
+    return [dict(r) for r in rows]

@@ -13,10 +13,10 @@ integrations (Postgres, TheHive, ServiceNow) are fine — never required.
 SQL from policy), and 2.3 (Postgres backend + concurrency) all done and merged
 via PR #6. Phase 3 (detection & data-source breadth) complete and merged via
 PR #7 — 6 new normalizers, 4 new scoring signals, the eval/CI precision-recall
-gate, and ATT&CK keyword expansion. Phase 4 (team workflow & UX) in progress —
-saved filters (migration 6), bulk actions (migration 7), and case-level
-triage (migration 8) done. Full suite green at 487. Next: digest + email
-notifications.
+gate, and ATT&CK keyword expansion. Phase 4 (team workflow & UX) is complete
+— saved filters (migration 6), bulk actions (migration 7), case-level triage
+(migration 8), and digest + email (migrations 9-10) all done. Full suite
+green at 508. Next: open a PR for Phase 4 and merge it.
 
 ---
 
@@ -146,7 +146,7 @@ Detailed per-track breakdown (exact field mappings, chunk order, config knobs):
       9 new keywords, 5 new technique names, Google SecOps native-ID branch.
       Full suite green at 437.
 
-## Phase 4 — Team workflow & UX (features)
+## Phase 4 — Team workflow & UX (features)  ✅ DONE
 
 - [x] Saved filters / named dashboard views per user. Migration 6
       (`saved_filters`, unique per `(owner_username, name)`, upsert on
@@ -174,7 +174,29 @@ Detailed per-track breakdown (exact field mappings, chunk order, config knobs):
       auto-reopening. 19 new tests (`tests/test_case_triage.py`), including
       a direct regression test for that inheritance guarantee; full suite
       green at 487.
-- [ ] Digest + `smtplib` email notification channels.
+- [x] Digest + `smtplib` email notification channels. Migration 9
+      (`users.email`), migration 10 (`digest_state`, a global singleton row
+      tracking `last_sent_at` — a per-recipient table would handle crash-
+      recovery more granularly but wasn't worth the added complexity for
+      this low-stakes failure mode; noted as a place to split further if it
+      ever matters). New `sift/core/digest.py` mirrors `enrichment.py`'s
+      run_cycle/run_worker/start_worker shape, started from `server.py`
+      only when `SIFT_DIGEST_ENABLED=1` (off by default) and a no-op
+      without `SMTP_HOST`. Each cycle: skip if not due (`digest_due`, NULL
+      `last_sent_at` = due immediately so a fresh install sends on first
+      poll) → build each active-with-email user's new ESCALATE/REVIEW
+      alerts since the last send, scoped via their own `list_scopes` →
+      render plain-text → `smtplib` (STARTTLS or implicit SSL per
+      `SMTP_USE_TLS`) → mark sent once, regardless of recipient count, so
+      an empty mailbox list doesn't retrigger the check every poll. Users
+      set their own email on `/account` (`POST /account/email`). 18 new
+      tests (`tests/test_digest.py`, smtplib mocked per the plan — no
+      in-process way to verify a real send, matching how `notify.py`'s own
+      tests mock `urllib.request.urlopen`) plus 3 for the `/account/email`
+      round trip in `tests/test_users.py`. Full suite green at 508.
+      Verified live: ran the real `run_cycle()` pipeline (recipient lookup,
+      alert filtering, rendering, state transition) against a running
+      server's seeded data with only the final `smtplib` call swapped out.
 - [x] Bulk reassign / bulk snooze-with-reason / CSV export. Migration 7
       (`alerts.snooze_reason`, shared by single and bulk snooze so a queue
       never shows some snoozed alerts with a reason and others without).
