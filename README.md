@@ -548,17 +548,19 @@ sift/
     users.py               GET/POST /users*  /account*  — admin + self-service accounts
 
 tests/
-  test_normalize_wazuh.py     17 normalizer tests
-  test_normalize_suricata.py  35 normalizer tests (Suricata + CrowdStrike + osquery)
-  test_checks.py              26 signal / scoring unit tests
-  test_scorer.py              14 scorer integration tests
-  test_db_feedback.py         16 database feedback / audit-log tests
-  test_webhook_ingest.py      12 end-to-end HTTP round-trip tests
-  test_attack_metrics.py      16 ATT&CK tagging + metrics query tests
-  test_plugins.py             12 plugin loader / isolation tests
-  test_normalize_ocsf.py      11 OCSF normalizer tests
-  test_users.py               11 user-management HTTP round-trip tests
-  test_evaluate.py             8 eval-harness tests
+  test_normalize_wazuh.py         normalizer tests, one file per source
+  test_normalize_suricata.py      (Suricata, CrowdStrike, osquery, Elastic, GuardDuty,
+  test_normalize_*.py             M365, OCSF, generic, Azure Monitor, Google SecOps,
+                                   Zeek, Sysmon, Palo Alto, Fortinet — 6 added in Phase 3)
+  test_checks.py               68 signal / scoring unit tests
+  test_scorer.py               17 scorer integration tests
+  test_db_feedback.py          14 database feedback / audit-log tests
+  test_webhook_ingest.py       11 end-to-end HTTP round-trip tests
+  test_attack_metrics.py       23 ATT&CK tagging + metrics query tests
+  test_plugins.py              12 plugin loader / isolation tests
+  test_users.py                11 user-management HTTP round-trip tests
+  test_evaluate.py              8 eval-harness tests
+  test_cli_eval.py              4 eval CI-gate tests (--min-triage-recall)
 
 plugins/                   drop .py plugin files here (see plugins/README.md)
 examples/plugins/          working example plugins: signal, normalizer, action
