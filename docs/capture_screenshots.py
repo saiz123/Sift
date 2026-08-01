@@ -2,13 +2,14 @@
 Capture real screenshots for the README with headless Chrome.
 
 Seeds a scratch database with the sample alerts (spread over two weeks, with
-analyst decisions so the metrics page has something to say), serves sift on a
-local port, and drives Chrome's --headless --screenshot mode over the four
-pages the README shows.
+analyst decisions so the metrics page has something to say, plus a claimed,
+annotated, and closed case with a fresh follow-up alert so the case-detail
+shot shows the reopen banner), serves sift on a local port, and drives
+Chrome's --headless --screenshot mode over the pages the README shows.
 
     python docs/capture_screenshots.py
 
-Writes docs/screenshots/{dashboard,alert-detail,cases,metrics}.png.
+Writes docs/screenshots/{dashboard,alert-detail,cases,case-detail,metrics}.png.
 Requires Chrome; no Python dependencies.
 """
 
@@ -24,6 +25,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,9 +44,10 @@ CHROME_CANDIDATES = [
 ]
 
 PAGES = [
-    ("/",             "dashboard.png",    "1360,900"),
+    ("/",             "dashboard.png",    "1360,950"),
     (None,            "alert-detail.png", "1360,1150"),   # /alert/<id> chosen after seeding
     ("/cases",        "cases.png",        "1360,700"),
+    ("case",          "case-detail.png",  "1360,950"),    # /case/<dim>/<val> chosen after seeding
     ("/metrics",      "metrics.png",      "1360,1500"),
 ]
 
@@ -66,6 +69,9 @@ def _seed(db_path):
     from sift.handlers.webhooks import WEBHOOK_NORMALIZERS
 
     db.init_db()
+    # No real accounts created — SIFT_DEV_NO_AUTH (see _serve) only bypasses
+    # login while zero users exist. "dana" below is just a free-text actor/
+    # assignee string on alerts and cases, same as before Phase 4.
     rng = random.Random(1861)
     samples = sorted(glob.glob(os.path.join(ROOT, "sample_alerts", "*.json")))
 
@@ -101,7 +107,61 @@ def _seed(db_path):
         conn.execute("UPDATE alerts SET received_at = ? WHERE id = ?",
                      (received.isoformat(timespec="seconds"), aid))
     conn.commit()
+
+    # Which (dimension, value) the cluster above actually formed a case on —
+    # count only within CASE_WINDOW_HOURS, the same window assign_case/
+    # close_case use, since most rows sharing that IP/target are scattered
+    # over the full 14 days and don't count toward the case. Prefer the
+    # campaign IP if it alone clears CASE_MIN_ALERTS, else fall back to
+    # whichever dc01-prefixed target got the most hits in-window.
+    case_cutoff = (now - dt.timedelta(hours=cfg.CASE_WINDOW_HOURS)).isoformat(timespec="seconds")
+    ip_count = conn.execute(
+        "SELECT COUNT(*) AS c FROM alerts WHERE src_ip = '45.146.165.37' AND received_at >= ?",
+        (case_cutoff,),
+    ).fetchone()["c"]
+    if ip_count >= cfg.CASE_MIN_ALERTS:
+        case_dim, case_val = "ip", "45.146.165.37"
+    else:
+        row = conn.execute(
+            "SELECT target, COUNT(*) AS c FROM alerts WHERE target LIKE 'dc01%' AND received_at >= ?"
+            " GROUP BY target ORDER BY c DESC LIMIT 1",
+            (case_cutoff,),
+        ).fetchone()
+        case_dim, case_val = ("target", row["target"]) if row else ("target", "dc01")
     conn.close()
+
+    # Case-level triage demo: claim, annotate, and close a real case, then
+    # let one more alert land in the same bucket afterward — the case-detail
+    # screenshot then shows the "new alerts since closed" banner, the
+    # standout Phase 4 guarantee that a closed case never silently claims a
+    # later alert's verdict.
+    db.assign_case(case_dim, case_val, "dana", window_hours=cfg.CASE_WINDOW_HOURS)
+    db.update_case_notes(
+        case_dim, case_val,
+        "Confirmed coordinated brute-force campaign — escalated to IR, "
+        "credentials rotated on the affected hosts.",
+    )
+    db.close_case(case_dim, case_val, "true_positive", "dana", window_hours=cfg.CASE_WINDOW_HOURS)
+
+    followup_alert = {
+        "source": "wazuh", "rule_id": "92050",
+        "rule_desc": "Repeated brute-force login attempts", "rule_level": 12,
+        "src_ip": case_val if case_dim == "ip" else "45.146.165.37",
+        "src_user": "svc-backup",
+        "target": case_val if case_dim == "target" else "dc01",
+        "file_hash": None, "raw": {},
+    }
+    followup_id = db.insert_alert(followup_alert, 78, "ESCALATE", [
+        {"label": "SIEM severity", "points": 48, "detail": "Wazuh rule level 12 of 15"},
+    ])
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "UPDATE alerts SET received_at = ? WHERE id = ?",
+        ((now + dt.timedelta(minutes=5)).isoformat(timespec="seconds"), followup_id),
+    )
+    conn.commit()
+    conn.close()
+    case_path = f"{case_dim}/{urllib.parse.quote(str(case_val), safe='')}"
 
     # Analyst decisions: the 404-burst rule is confirmed noise over and over
     # (feeds the noisy-rules table); a couple of real threats are confirmed.
@@ -152,7 +212,7 @@ def _seed(db_path):
     ).fetchone()
     detail_id = row[0] if row else 1
     conn.close()
-    return detail_id
+    return detail_id, case_path
 
 
 def _serve(db_path, port):
@@ -178,10 +238,16 @@ def main():
     tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
     tmp.close()
     try:
-        detail_id = _seed(tmp.name)
+        detail_id, case_path = _seed(tmp.name)
         server = _serve(tmp.name, 8461)
         for path, fname, size in PAGES:
-            url = f"http://127.0.0.1:8461{path or f'/alert/{detail_id}'}"
+            if path is None:
+                url_path = f"/alert/{detail_id}"
+            elif path == "case":
+                url_path = f"/case/{case_path}"
+            else:
+                url_path = path
+            url = f"http://127.0.0.1:8461{url_path}"
             out = os.path.join(OUT_DIR, fname)
             subprocess.run(
                 [chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars",

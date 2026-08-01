@@ -23,17 +23,21 @@ sift is a small, opinionated answer to that gap:
 
 Real captures of a running sift (demo data; regenerate with `python docs/capture_screenshots.py`).
 
-**Dashboard** — alert feed with verdict badges, score columns, filters, and bulk-triage controls.
+**Dashboard** — alert feed with verdict badges, score columns, saved-view filters, and bulk-triage controls (reassign, snooze with a reason, real-threat/false-alarm) alongside a one-click CSV export of whatever's currently filtered.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
-**Alert detail & receipt** — every scoring point explained, ATT&CK technique tags, one-click feedback, snooze timer, and the alert's full audit history.
+**Alert detail & receipt** — every scoring point explained, ATT&CK technique tags, one-click feedback, a snooze timer with an optional reason, and the alert's full audit history.
 
 ![Alert detail](docs/screenshots/alert-detail.png)
 
 **Cases** — correlated alerts grouped by shared source user, source IP, or target.
 
 ![Cases](docs/screenshots/cases.png)
+
+**Case detail** — status, assignee, and shared notes as first-class case state; closing applies a verdict to every current member. Shown here mid-guarantee: two new alerts arrived after this case was closed, and the banner makes it explicit they kept their own verdict instead of silently inheriting the case's — with a one-click, audited Reopen instead.
+
+![Case detail](docs/screenshots/case-detail.png)
 
 **Metrics** — alert volume by verdict, the false-alarm-rate trend of analyst decisions, the noisiest rules with the penalty each currently carries, and the most-seen ATT&CK techniques. Inline SVG, no chart library.
 

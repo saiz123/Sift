@@ -98,6 +98,21 @@ kbd { font-family:var(--mono); font-size:10px; border:1px solid var(--line);
 /* table */
 .table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
 table { width:100%; border-collapse:collapse; font-size:14px; }
+/* Fixed layout on the alert-listing tables (dashboard + case detail): auto
+   layout lets one long unbreakable value (a UUID rule_id, a Windows path)
+   claim unbounded width and starve every column after it off-screen. Fixed
+   layout gives each column a stable share regardless of content, wrapping
+   inside it instead. */
+.alerts-table { table-layout:fixed; }
+.alerts-table th:nth-child(2) { width:12%; }
+.alerts-table th:nth-child(3) { width:8%; }
+.alerts-table th:nth-child(4) { width:26%; }
+.alerts-table th:nth-child(5) { width:14%; }
+.alerts-table th:nth-child(6) { width:12%; }
+.alerts-table th:nth-child(7) { width:7%; }
+.alerts-table th:nth-child(8) { width:13%; }
+.alerts-table td { overflow:hidden; text-overflow:ellipsis; }
+.alerts-table td.mono { overflow-wrap:break-word; text-overflow:clip; }
 thead th { text-align:left; font-size:11px; text-transform:uppercase;
   letter-spacing:0.7px; color:var(--faint); font-weight:600;
   padding:12px 14px; background:var(--slate-850); border-bottom:1px solid var(--line);
@@ -127,7 +142,8 @@ td.num.v-junk      { color:var(--junk); }
 .bulk-actions input[type=text] { width:170px; }
 .bulk-actions input[type=text]::placeholder { color:var(--faint); }
 td.mono, .mono { font-family:var(--mono); }
-.rule-desc { color:var(--muted); font-size:12.5px; margin-top:2px; max-width:340px; }
+td.rule-cell { overflow-wrap:break-word; }
+.rule-desc { color:var(--muted); font-size:12.5px; margin-top:2px; overflow-wrap:break-word; }
 .num { text-align:right; font-family:var(--mono); font-weight:600; font-variant-numeric:tabular-nums; }
 .time { color:var(--muted); white-space:nowrap; }
 
@@ -544,7 +560,7 @@ def render_dashboard(alerts, counts, active_filter, q=None, snoozed=False, age=N
         table = (
             '<form class="bulk-form" method="post" action="/bulk-feedback">'
             + csrf_input + bulk_hidden
-            + '<div class="table-wrap"><table><thead><tr>'
+            + '<div class="table-wrap"><table class="alerts-table"><thead><tr>'
             '<th class="check"><input type="checkbox" id="select-all" title="select all"></th>'
             "<th>Time</th><th>Source</th><th>Rule</th><th>Target</th><th>Source IP</th>"
             "<th style=\"text-align:right\">Score</th><th>Verdict</th>"
@@ -739,7 +755,7 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
         '<form class="bulk-form" method="post" action="/bulk-feedback">'
         + csrf
         + f'<input type="hidden" name="case" value="{_esc(case_path)}">'
-        '<div class="table-wrap"><table><thead><tr>'
+        '<div class="table-wrap"><table class="alerts-table"><thead><tr>'
         '<th class="check"><input type="checkbox" id="select-all" title="select all"></th>'
         "<th>Time</th><th>Source</th><th>Rule</th><th>Target</th><th>Source IP</th>"
         "<th style=\"text-align:right\">Score</th><th>Verdict</th>"
