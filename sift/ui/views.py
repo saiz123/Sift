@@ -46,15 +46,21 @@ a { color:inherit; text-decoration:none; }
 .wrap { max-width:1200px; margin:0 auto; padding:36px 24px 80px; }
 
 /* header */
-.masthead { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap;
-  border-bottom:1px solid var(--line); padding-bottom:18px; margin-bottom:26px; }
-.wordmark { font-family:var(--mono); font-size:26px; font-weight:600;
+.masthead { display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+  background:var(--slate-850); border:1px solid var(--line); border-radius:10px;
+  padding:14px 20px; margin-bottom:26px; }
+.wordmark { font-family:var(--mono); font-size:22px; font-weight:600;
   letter-spacing:-0.5px; color:var(--text); }
 .wordmark b { color:var(--accent); font-weight:600; }
 .tagline { font-size:13px; color:var(--muted); letter-spacing:0.2px; }
 .back { font-family:var(--mono); font-size:13px; color:var(--muted); }
 .back:hover { color:var(--accent); }
-.nav-links { margin-left:auto; display:flex; gap:14px; flex-wrap:wrap; }
+.nav-links { margin-left:auto; display:flex; gap:2px; flex-wrap:wrap; align-items:center;
+  padding-left:14px; border-left:1px solid var(--line); }
+.nav-links a, .nav-links .signout { padding:8px 12px; border-radius:7px;
+  transition:background-color .12s ease, color .12s ease; }
+.nav-links a:hover, .nav-links .signout:hover { background:var(--slate-800); }
+.nav-links a:active, .nav-links .signout:active { background:var(--slate-700); }
 .hint { font-family:var(--mono); font-size:11px; color:var(--faint); margin:-8px 0 18px; }
 kbd { font-family:var(--mono); font-size:10px; border:1px solid var(--line);
   border-radius:4px; padding:1px 5px; margin-left:6px; color:var(--muted);
