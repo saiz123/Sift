@@ -136,7 +136,8 @@ td.num.v-junk      { color:var(--junk); }
 .bulk-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap;
   margin-top:14px; }
 .bulk-actions .bulk-label { font-size:13px; color:var(--muted); }
-.bulk-actions select, .bulk-actions input[type=text] { font-family:var(--mono); font-size:12.5px;
+.bulk-actions select, .bulk-actions input[type=text],
+.case-assign-form select { font-family:var(--mono); font-size:12.5px;
   padding:9px 11px; border-radius:8px; border:1px solid var(--line);
   background:var(--slate-850); color:var(--text); }
 .bulk-actions input[type=text] { width:170px; }
@@ -698,6 +699,20 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
             + csrf + '<button class="btn" type="submit">Claim all</button></form>'
         )
 
+    assign_form = ""
+    if can_assign and active_users and case_status != "closed":
+        options = "".join(
+            f'<option value="{_esc(u["username"])}">{_esc(u["username"])}</option>' for u in active_users
+        )
+        assign_form = (
+            f'<form method="post" action="/case/{case_path}/assign" class="case-assign-form" '
+            'style="display:inline-flex;gap:6px;align-items:center;margin-left:12px">'
+            + csrf
+            + '<select name="username" title="assign to" required>'
+              '<option value="">assign to…</option>' + options + "</select>"
+              '<button class="btn" type="submit">Assign</button></form>'
+        )
+
     close_controls = ""
     if can_close and case_status != "closed":
         close_controls = (
@@ -775,7 +790,7 @@ def render_case(dimension, value, alerts, username=None, csrf_token="", is_admin
         f'<span class="mono">{_esc(value)}</span> '
         f'<span class="pill {vc}">{_esc(rollup)}</span>'
         + status_pill + case_assignee
-        + claim_all + close_controls
+        + claim_all + assign_form + close_controls
         + f'<div class="hint" style="margin:6px 0 0">{len(alerts)} alert(s) sharing this {_esc(label)} '
         f'in the last {config.CASE_WINDOW_HOURS}h</div>'
         "</div>"

@@ -220,6 +220,35 @@ def handle_case_claim(h, dimension, value):
     h._redirect(f"/case/{case_path}")
 
 
+def handle_case_assign(h, dimension, value):
+    """Assign the case (and its current members) to any active user — unlike
+    /claim, which only ever assigns to the acting analyst themselves."""
+    body = h._read_body()
+    if body is None:
+        return h._send_json(413, {"error": "request body too large"})
+    form = urllib.parse.parse_qs(body.decode("utf-8"))
+    sess = h._require_cap("assign")
+    if sess is None:
+        return
+    if not h._check_csrf(form, sess):
+        return h._send(403, views.page("Forbidden", "<p>CSRF token invalid. Please reload the page.</p>"))
+    target = form.get("username", [""])[0].strip()
+    target_user = db.get_user(target)
+    if not target or target_user is None or not target_user["is_active"]:
+        return h._send_json(400, {"error": "unknown or inactive username"})
+    members = db.list_case_alerts(dimension, value, config.CASE_WINDOW_HOURS,
+                                  scopes=sess["scopes"])
+    if not members:
+        return h._send_json(404, {"error": "no such case"})
+    assigned = db.assign_case(dimension, value, target, config.CASE_WINDOW_HOURS,
+                              scopes=sess["scopes"])
+    db.log_event(0, "case_assigned", actor=sess["username"],
+                 old_value=f"{dimension}:{value}",
+                 new_value=f"{target}: " + ",".join(str(i) for i in assigned))
+    case_path = f"{dimension}/{urllib.parse.quote(str(value), safe='')}"
+    h._redirect(f"/case/{case_path}")
+
+
 def handle_case_notes(h, dimension, value):
     body = h._read_body()
     if body is None:

@@ -276,7 +276,7 @@ The number that matters most for an auto-closing tool gets its own section: **si
 
 Related alerts pile up fast — the same compromised account tripping three rules, or one host generating a dozen near-identical detections. `/cases` groups alerts that share a source user, source IP, or target within `CASE_WINDOW_HOURS`, once at least `CASE_MIN_ALERTS` share that value. The case rolls up to the highest verdict among its members; its page has the same bulk-feedback controls as the dashboard.
 
-Membership is always computed live from the alerts themselves, but a case also carries its own lightweight state — **status, assignee, and notes** — created the first time anyone opens or acts on it. **Claim all** assigns the case and every current member in one action; the **notes** box is shared by the team; **Close case** applies a real-threat/false-alarm verdict to every current member and marks the case closed. That closed status is a snapshot, not a lock: an alert that lands in the same bucket afterward keeps its own scorer-assigned verdict — it never silently inherits the case's decision — and the page shows a **"new alerts since closed"** banner with a one-click **Reopen** (audited) rather than reopening automatically.
+Membership is always computed live from the alerts themselves, but a case also carries its own lightweight state — **status, assignee, and notes** — created the first time anyone opens or acts on it. **Claim all** assigns the case and every current member to yourself in one action; **assign to…** does the same for any other active user, so an admin can hand a case off without claiming it first; the **notes** box is shared by the team; **Close case** applies a real-threat/false-alarm verdict to every current member and marks the case closed. That closed status is a snapshot, not a lock: an alert that lands in the same bucket afterward keeps its own scorer-assigned verdict — it never silently inherits the case's decision — and the page shows a **"new alerts since closed"** banner with a one-click **Reopen** (audited) rather than reopening automatically.
 
 ---
 
@@ -617,7 +617,7 @@ sift/
     dashboard.py           GET /  /alert/<id>  /cases  /case/<dim>/<val>  /metrics
     webhooks.py            POST /webhook/<source>
     feedback.py            POST /feedback  /snooze  /unsnooze  /bulk-feedback  /bulk-assign  /bulk-snooze
-                            /case/<dim>/<val>/claim  /notes  /close  /reopen  /login  /logout
+                            /case/<dim>/<val>/claim  /assign  /notes  /close  /reopen  /login  /logout
     users.py               GET/POST /users*  /account*  (including /account/email) — admin + self-service accounts
     saved_filters.py       POST /saved-filters  /saved-filters/<id>/delete
     export.py              GET /export.csv
@@ -638,7 +638,7 @@ tests/
   test_cli_eval.py              4 eval CI-gate tests (--min-triage-recall)
   test_saved_filters.py        12 saved-filter db + HTTP round-trip tests
   test_bulk_actions.py         17 bulk reassign / snooze / CSV export tests
-  test_case_triage.py          19 case entity + claim/notes/close/reopen tests
+  test_case_triage.py          23 case entity + claim/assign/notes/close/reopen tests
   test_digest.py                18 digest state/build/render + smtplib-mocked send tests
 
 plugins/                   drop .py plugin files here (see plugins/README.md)
@@ -659,7 +659,7 @@ docs/
 python -m unittest discover -s tests -v
 ```
 
-508 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
+512 tests, zero external dependencies. The CI matrix covers Python 3.10, 3.11, and 3.12.
 
 **Regenerate screenshots**
 

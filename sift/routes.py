@@ -21,7 +21,7 @@ from .handlers.webhooks import WEBHOOK_NORMALIZERS, handle_ingest
 from .handlers.feedback import (
     handle_login, handle_logout,
     handle_feedback, handle_snooze, handle_unsnooze, handle_bulk_feedback,
-    handle_claim, handle_unclaim, handle_case_claim,
+    handle_claim, handle_unclaim, handle_case_claim, handle_case_assign,
     handle_bulk_assign, handle_bulk_snooze,
     handle_case_notes, handle_case_close, handle_case_reopen,
 )
@@ -291,6 +291,10 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/case/(user|ip|target)/([^/]+)/claim", path)
         if m:
             return handle_case_claim(self, m.group(1), urllib.parse.unquote(m.group(2)))
+
+        m = re.fullmatch(r"/case/(user|ip|target)/([^/]+)/assign", path)
+        if m:
+            return handle_case_assign(self, m.group(1), urllib.parse.unquote(m.group(2)))
 
         m = re.fullmatch(r"/case/(user|ip|target)/([^/]+)/notes", path)
         if m:

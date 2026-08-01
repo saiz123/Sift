@@ -222,6 +222,52 @@ class TestCaseTriageHTTP(unittest.TestCase):
         self.assertIn("case assigned to", body)
         self.assertIn("ana", body)
 
+    def test_assign_case_to_specific_user(self):
+        db.create_user("bob", "bobpass123", "analyst")
+        aid = _insert_alert(target="assignhost")
+        status, headers, _ = _request(
+            self.port, "/case/target/assignhost/assign", "POST",
+            {"csrf_token": self.csrf, "username": "bob"}, cookie=self.ana,
+        )
+        self.assertEqual(status, 303)
+        self.assertEqual(headers["Location"], "/case/target/assignhost")
+        case = db.get_or_create_case("target", "assignhost")
+        self.assertEqual(case["assigned_to"], "bob")
+        self.assertEqual(db.get_alert(aid)["assigned_to"], "bob")
+        _, _, body = _request(self.port, "/case/target/assignhost", cookie=self.ana)
+        self.assertIn("case assigned to", body)
+        self.assertIn("bob", body)
+
+    def test_assign_case_unknown_user_rejected(self):
+        _insert_alert(target="badassignhost")
+        status, _, _ = _request(
+            self.port, "/case/target/badassignhost/assign", "POST",
+            {"csrf_token": self.csrf, "username": "nosuchuser"}, cookie=self.ana,
+        )
+        self.assertEqual(status, 400)
+
+    def test_assign_case_requires_assign_cap(self):
+        db.set_user_caps("ana", denied_caps=["assign"])
+        try:
+            _insert_alert(target="noassigncaphost")
+            status, _, _ = _request(
+                self.port, "/case/target/noassigncaphost/assign", "POST",
+                {"csrf_token": self.csrf, "username": "ana"}, cookie=self.ana,
+            )
+            self.assertEqual(status, 403)
+        finally:
+            db.set_user_caps("ana")
+
+    def test_read_only_cannot_assign_case(self):
+        viewer = _login(self.port, "viewer", "viewerpass1")
+        csrf = _csrf_from(self.port, "/account", viewer)
+        _insert_alert(target="viewerassignhost")
+        status, _, _ = _request(
+            self.port, "/case/target/viewerassignhost/assign", "POST",
+            {"csrf_token": csrf, "username": "viewer"}, cookie=viewer,
+        )
+        self.assertEqual(status, 403)
+
     def test_notes_saved_and_rendered(self):
         _insert_alert(target="noteshost")
         status, _, _ = _request(

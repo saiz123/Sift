@@ -15,8 +15,9 @@ via PR #6. Phase 3 (detection & data-source breadth) complete and merged via
 PR #7 — 6 new normalizers, 4 new scoring signals, the eval/CI precision-recall
 gate, and ATT&CK keyword expansion. Phase 4 (team workflow & UX) is complete
 — saved filters (migration 6), bulk actions (migration 7), case-level triage
-(migration 8), and digest + email (migrations 9-10) all done. Full suite
-green at 508. Next: open a PR for Phase 4 and merge it.
+(migration 8), and digest + email (migrations 9-10) all done and merged via
+PR #8. Full suite green at 512 after a post-merge fix (case-level "assign to
+any user", not just self-claim). Next: whatever's asked for next.
 
 ---
 
@@ -171,9 +172,16 @@ Detailed per-track breakdown (exact field mappings, chunk order, config knobs):
       case's bucket *never* silently inherits the case's verdict — it keeps
       its own scorer-assigned verdict, and the case page shows a "new alerts
       since closed" banner with a manual, audited Reopen action instead of
-      auto-reopening. 19 new tests (`tests/test_case_triage.py`), including
-      a direct regression test for that inheritance guarantee; full suite
-      green at 487.
+      auto-reopening. Follow-up caught in review: the original `/claim` only
+      ever assigns the case to the acting analyst — no way for an admin to
+      assign a case to someone else without claiming it themselves first,
+      even though the case's own alert table already supports arbitrary
+      reassignment. Added `POST /case/<dim>/<val>/assign` (same `{assign}`
+      gate, reuses `db.assign_case` which already took an arbitrary
+      username) plus an "assign to…" dropdown next to Claim all. 23 new
+      tests total (`tests/test_case_triage.py`), including a direct
+      regression test for the no-silent-inheritance guarantee; full suite
+      green at 512.
 - [x] Digest + `smtplib` email notification channels. Migration 9
       (`users.email`), migration 10 (`digest_state`, a global singleton row
       tracking `last_sent_at` — a per-recipient table would handle crash-
