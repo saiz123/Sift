@@ -124,12 +124,18 @@ Retire accounts by **deactivating** them, not deleting: sessions end immediately
 ### Working as a team
 
 - **Claim an alert** from its detail page (or **Claim all** on a case) so colleagues see who's on it. Ownership is soft: anyone with the `assign` capability can take over, and every takeover is audited with both names. Deciding an unassigned alert claims it retroactively (`SIFT_AUTO_ASSIGN_ON_VERDICT`).
-- **`/me`** is your personal queue — open alerts assigned to you, oldest first — linked from the masthead with a live count. Dashboard chips filter by **mine / unassigned**.
+- **`/me`** is your personal queue — open alerts assigned to you, oldest first — linked from the sidebar with a live count badge. Dashboard chips filter by **mine / unassigned**.
 - **Visibility scopes** (optional, per user): admins can restrict a user to alerts matching `source` / `target` / `rule` substrings (OR across rows; no rows = sees everything). Scoped users can't view *or decide* out-of-scope alerts, so they can't move the learning loop for rules they can't see.
 - **Analyst trust**: when one analyst's verdict is reversed by a colleague, that's an overturn against the original decider. Each analyst's contribution to a rule's false-alarm tally is weighted by the Wilson lower bound of their non-overturned rate — dampen-only (never above 1.0, floored at `SIFT_ANALYST_TRUST_FLOOR`, neutral until `SIFT_ANALYST_TRUST_MIN_DECISIONS` decisions). Weights are visible on `/users`, and every analyst sees their own number on `/me`. `SIFT_ANALYST_TRUST=0` turns it off.
 - **Saved filters**: name and save your current dashboard filter (verdict, search, age, mine/unassigned) from the toolbar, then reapply it with one click from the same spot. Private per user — nobody sees another analyst's saved views. Re-saving under an existing name updates it in place.
 - **Bulk actions**: select multiple alerts (dashboard or a case) and reassign them to any active user or snooze them with a shared reason, in one action — same select-all/keyboard-nav table used for bulk feedback, just a different button. `bulk` + `assign` / `bulk` + `snooze` capabilities gate each independently.
-- **Export CSV**: the "Export CSV" link next to the search box downloads exactly the alerts your current filter shows (verdict, search, age, mine/unassigned all apply), capped at `SIFT_EXPORT_MAX_ROWS` (default 50,000).
+- **Export CSV**: the "Export CSV" button in the dashboard's top bar downloads exactly the alerts your current filter shows (verdict, search, age, mine/unassigned all apply), capped at `SIFT_EXPORT_MAX_ROWS` (default 50,000).
+
+### The UI shell
+
+- **Command palette** (`Ctrl/Cmd+K`, or the sidebar's Search button) jumps to any page, applies a queue filter, or live-searches alerts by rule/target/IP/user — same visibility scopes as the dashboard, backed by `GET /api/search`.
+- **Light and dark themes** ship out of the box (follows the OS by default, toggle persists in `localStorage`) — no web fonts or CDN either way, so both render identically air-gapped.
+- Press **`?`** anywhere for the keyboard-shortcuts reference; the sidebar collapses to icon-only on desktop and becomes a slide-out drawer on narrow screens.
 
 ### Reverse-proxy authentication (SSO escape hatch)
 

@@ -15,7 +15,7 @@ from .ui import views
 from . import ratelimit
 from .handlers.dashboard import (
     handle_dashboard, handle_alert_detail, handle_cases, handle_case,
-    handle_metrics, handle_me,
+    handle_metrics, handle_me, handle_api_counts, handle_api_search,
 )
 from .handlers.webhooks import WEBHOOK_NORMALIZERS, handle_ingest
 from .handlers.feedback import (
@@ -216,6 +216,12 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/me":
             return handle_me(self, parsed, sess)
+
+        if path == "/api/counts":
+            return handle_api_counts(self, sess)
+
+        if path == "/api/search":
+            return handle_api_search(self, parsed, sess)
 
         m = re.fullmatch(r"/alert/(\d+)", path)
         if m:

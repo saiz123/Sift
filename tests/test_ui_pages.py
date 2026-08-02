@@ -185,6 +185,42 @@ class TestUiPages(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("sift — triage queue", body)
 
+    def test_api_counts_requires_auth(self):
+        status, headers, _ = _request(self.port, "/api/counts")
+        self.assertEqual(status, 303)
+        self.assertIn("/login", headers.get("Location", ""))
+
+    def test_api_counts_returns_verdict_totals(self):
+        status, headers, body = _request(self.port, "/api/counts", cookie=self.admin_cookie)
+        self.assertEqual(status, 200)
+        self.assertIn("application/json", headers.get("Content-Type", ""))
+        data = json.loads(body)
+        self.assertIn("escalate", data)
+        self.assertIn("review", data)
+        self.assertIn("junk", data)
+        self.assertIn("snoozed", data)
+        self.assertIn("mine", data)
+
+    def test_api_search_requires_auth(self):
+        status, headers, _ = _request(self.port, "/api/search?q=dc01")
+        self.assertEqual(status, 303)
+        self.assertIn("/login", headers.get("Location", ""))
+
+    def test_api_search_empty_query_returns_no_results(self):
+        status, _, body = _request(self.port, "/api/search", cookie=self.admin_cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"results": []})
+
+    def test_api_search_matches_target(self):
+        status, _, body = _request(self.port, "/api/search?q=dc01", cookie=self.admin_cookie)
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        ids = {r["id"] for r in data["results"]}
+        self.assertIn(self.alert1["id"], ids)
+        for r in data["results"]:
+            self.assertIn("verdict", r)
+            self.assertIn("rule_id", r)
+
 
 if __name__ == "__main__":
     unittest.main()

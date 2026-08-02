@@ -104,6 +104,37 @@ def handle_metrics(h, sess):
     ))
 
 
+def handle_api_counts(h, sess):
+    """Backs the sidebar's async badge counts — same aggregates the dashboard
+    chips already show, just as JSON so every page (not only '/') can render
+    them without threading counts through every render_* call."""
+    counts = db.verdict_counts()
+    h._send_json(200, {
+        "escalate": counts["ESCALATE"], "review": counts["REVIEW"], "junk": counts["JUNK"],
+        "snoozed": db.snoozed_count(),
+        "mine": db.count_my_open(sess["username"]) if sess["username"] else 0,
+    })
+
+
+def handle_api_search(h, parsed, sess):
+    """Backs the command palette's alert search. Scoped exactly like the
+    queue — a read-only user only ever sees ids they could already reach."""
+    params = urllib.parse.parse_qs(parsed.query)
+    q = (params.get("q", [""])[0] or "").strip()
+    if not q:
+        return h._send_json(200, {"results": []})
+    alerts = db.list_alerts(q=q, scopes=sess["scopes"], limit=8)
+    h._send_json(200, {"results": [
+        {
+            "id": a["id"], "time": a["received_at"], "source": a.get("source") or "",
+            "rule_id": a["rule_id"] or "", "rule_desc": a["rule_desc"] or "",
+            "target": a["target"] or "", "src_ip": a["src_ip"] or "",
+            "score": a["score"], "verdict": a["verdict"],
+        }
+        for a in alerts
+    ]})
+
+
 def handle_case(h, dimension, value, sess):
     alerts = db.list_case_alerts(dimension, value, config.CASE_WINDOW_HOURS,
                                  scopes=sess["scopes"])
